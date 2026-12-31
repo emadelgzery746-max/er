@@ -1,4 +1,4 @@
-const CACHE = 'er-study-v47';
+const CACHE = 'er-study-v48';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './seed.js', './supabase.js', './vendor/supabase.js',
   './manifest.json', './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './icons/icon-192.png', './icons/icon-512.png'];
@@ -36,3 +36,21 @@ self.addEventListener('fetch', e => {
 
 /* the page can ask the waiting worker to take over at once */
 self.addEventListener('message', e => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });
+
+
+/* tap on a system notification: open (or focus) the app on the messages screen */
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const target = (event.notification.data && event.notification.data.url) || './#/notices';
+    event.waitUntil((async () => {
+        const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const c of all) {
+            if (c.url.indexOf(self.registration.scope) === 0) {
+                try { await c.focus(); } catch (e) {}
+                try { await c.navigate(new URL(target, self.registration.scope).href); } catch (e) {}
+                return;
+            }
+        }
+        await self.clients.openWindow(new URL(target, self.registration.scope).href);
+    })());
+});
