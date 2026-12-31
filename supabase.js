@@ -116,6 +116,12 @@ export function createCloud(opts) {
         me = res.data && res.data.session ? res.data.session.user : null;
         return res.data ? res.data.session : null;
     }
+    async function exchangeCode(code) {
+        const res = await client.auth.exchangeCodeForSession(String(code || ''));
+        if (res.error) throw new Error(authMessage(res.error.message, 'لينك تغيير كلمة السر مش صالح', res.error.code || res.error.status));
+        me = res.data && res.data.session ? res.data.session.user : null;
+        return res.data ? res.data.session : null;
+    }
     async function setNewPassword(password) {
         const res = await client.auth.updateUser({ password: String(password || '') });
         if (res.error) throw new Error(authMessage(res.error.message, 'مش قادر أغيّر كلمة السر', res.error.code || res.error.status));
@@ -308,7 +314,7 @@ export function createCloud(opts) {
 
     return {
         client, url, key,
-        session, signIn, signUp, signOut, resetPassword, adoptSession, setNewPassword,
+        session, signIn, signUp, signOut, resetPassword, adoptSession, exchangeCode, setNewPassword,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
         saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
