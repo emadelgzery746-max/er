@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.11.4';
+export const APP_VERSION = '3.11.5';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1164,7 +1164,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         const role = cloudState.role === 'admin' ? 'أدمن' : 'مشاهد';
         return `<div class="st-panel">
   <div class="st-row-between">
-    <div><strong>${esc(cloudState.user.email || '')}</strong><p class="st-muted">${esc(role)} · ${esc(cfg.url.replace(/^https?:\/\//, ''))}</p></div>
+    <div><strong>${esc(cloudState.user.email || '')}</strong><p class="st-muted">${esc(role)}${isAdmin() ? ' · ' + esc(cfg.url.replace(/^https?:\/\//, '')) : ''}</p></div>
     <span class="st-chip" style="--c:#0f766e">${icon(cloudState.role === 'admin' ? 'key' : 'user')}</span>
   </div>
   <p class="st-muted st-small">الأدمن: ${esc(adminLabel())}</p>
