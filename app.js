@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '2.0.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -2555,7 +2555,12 @@ ${it.cloudPath ? (it.blobId
                     try { await reg.update(); } catch (e) {}
                     const w = reg.waiting || reg.installing;
                     if (w) { try { w.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {} }
-                    await new Promise(r => setTimeout(r, 500));
+                    await new Promise(res => {
+                        let done = false;
+                        const fin = () => { if (!done) { done = true; res(); } };
+                        try { navigator.serviceWorker.addEventListener('controllerchange', fin, { once: true }); } catch (e) {}
+                        setTimeout(fin, 2000);
+                    });
                 }
             }
             try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } catch (e) {}
