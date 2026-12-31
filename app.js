@@ -11,12 +11,12 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.5.1';
+export const APP_VERSION = '3.5.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
     { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers' },
-    { id: 'basma',     name: 'مفتاح البصمة', short: 'البصمة',  icon: 'key' },
+    { id: 'basma',     name: 'البصمة',      short: 'البصمة',  icon: 'key' },
     { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard' },
 ];
 const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
@@ -1127,7 +1127,7 @@ ${showList ? `<div class="st-list">
         const hints = {
             lectures: 'ضيف محاضرة PDF أو صورة أو فيديو، أو لينك محاضرة أونلاين.',
             summaries: 'الملخصات PDF بس — ارفع أي عدد من ملفات PDF، وكل ملف بيظهر باسمه ويتفتح من جوه التطبيق.',
-            basma: 'مفتاح البصمجة: ارفع فيديوهات البصمة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
+            basma: 'البصمة: ارفع فيديوهات البصمة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
             questions: 'اختار نوع الأسئلة من فوق: امتحانات أجزاء، امتحانات شاملة، أو بنك أسئلة متنوع.',
         };
         return `<div class="st-empty st-empty-sm">
