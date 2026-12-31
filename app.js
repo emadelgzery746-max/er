@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.0';
+export const APP_VERSION = '3.8.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1183,6 +1183,12 @@ ${cloudBannerHTML()}${compose}<div class="st-notice-list">${rows}</div>`;
         });
         const themeBtn = app.querySelector('[data-act="theme"]');
         if (themeBtn) themeBtn.innerHTML = data.settings.theme === 'dark' ? icon('sun') : icon('moon');
+        const bellBtn = app.querySelector('.st-bell');
+        if (bellBtn) {
+            const u = unreadCount();
+            bellBtn.innerHTML = icon('bell') + (u ? `<span class="st-bell-dot">${u > 9 ? '9+' : u}</span>` : '');
+            bellBtn.setAttribute('aria-label', u ? 'الرسايل والإشعارات — ' + u + ' جديد' : 'الرسايل والإشعارات');
+        }
         paintSaveBadge();
         paintUploads();
         if (ui.screen === 'search') { const q = app.querySelector('#st-q'); if (q && document.activeElement !== q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } }
