@@ -745,3 +745,17 @@ body {
 /* question level chip */
 .st-level-tag { color: var(--st-warm, #a16207); font-weight: 700; }
 .st-level-pick { margin: 6px 0 8px; }
+
+/* exams: choose parts vs comprehensive before the list */
+.st-exam-choice { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; }
+.st-choice-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px 14px; text-align: right;
+  border-radius: 16px; border: 1px solid var(--st-line); background: var(--st-surface); color: var(--st-ink);
+  font: inherit; cursor: pointer; }
+.st-choice-ico { display: inline-flex; width: 38px; height: 38px; border-radius: 12px; align-items: center; justify-content: center;
+  background: var(--st-accent-soft, #e6f2ef); color: var(--st-accent); flex: none; }
+.st-choice-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-choice-body strong { font-size: 15px; }
+.st-choice-body small { color: var(--st-muted); font-size: 12px; }
+.st-choice-go { color: var(--st-muted); opacity: .5; display: inline-flex; }
+.st-exam-viewbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.st-exam-viewbar strong { flex: 1; font-size: 13px; color: var(--st-muted); font-weight: 700; }
