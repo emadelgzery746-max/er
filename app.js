@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.4';
+export const APP_VERSION = '3.15.5';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1181,8 +1181,15 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         if (!cloudState.client || !cloudState.user) return false;
         try {
             const doc = await withTimeout(cloudState.client.loadSnapshot(), 20000, 'السيرفر مش بيرد — جرّب تاني');
+            /* توقيتات الجهاز (إمتى خلّصت/فتحت) مش متخزنة على السيرفر — نحافظ عليها بعد كل سحب */
+            const localStamps = {};
+            (data.items || []).forEach(i => { if (i.doneAt || i.openedAt) localStamps[i.id] = { doneAt: i.doneAt, openedAt: i.openedAt }; });
             data.subjects = doc.subjects;
-            data.items = doc.items;
+            data.items = doc.items.map(i => {
+                const k = localStamps[i.id];
+                if (!k) return i;
+                return Object.assign({}, i, { doneAt: k.doneAt || i.doneAt, openedAt: k.openedAt || i.openedAt });
+            });
             data.exams = doc.exams;
             data.attempts = doc.attempts;
             cloudState.profiles = doc.profiles;
