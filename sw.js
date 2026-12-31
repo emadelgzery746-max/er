@@ -1,4 +1,4 @@
-const CACHE = 'er-study-v5';
+const CACHE = 'er-study-v6';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './seed.js', './supabase.js', './vendor/supabase.js',
   './manifest.json', './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './icons/icon-192.png', './icons/icon-512.png'];
@@ -8,15 +8,25 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+/* Navigation: network first so a redeploy lands, cache as the offline fallback.
+   Everything else: serve from cache, refresh the copy in the background. */
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   if (new URL(req.url).origin !== location.origin) return;
-  e.respondWith(
-    caches.match(req).then(hit => hit || fetch(req).then(res => {
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).then(res => {
       const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
+      caches.open(CACHE).then(c => c.put('./index.html', copy)).catch(() => {});
       return res;
-    }).catch(() => caches.match('./index.html')))
-  );
+    }).catch(() => caches.match('./index.html').then(hit => hit || caches.match('./'))));
+    return;
+  }
+  e.respondWith(caches.match(req).then(hit => {
+    const net = fetch(req).then(res => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
+      return res;
+    }).catch(() => hit);
+    return hit || net;
+  }));
 });
