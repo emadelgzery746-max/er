@@ -705,3 +705,6 @@ body {
 
 /* inline success note (password reset, account messages) */
 .st-ok { color: var(--st-ok); background: var(--st-ok-soft); border: 1px solid color-mix(in srgb, var(--st-ok) 30%, transparent); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; margin: 10px 0 0; }
+
+/* in-app update notice */
+.st-banner.is-update { background: var(--st-accent-soft, #e6f2ef); border-color: var(--st-accent, #0f766e); }
