@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.7.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -1020,7 +1020,7 @@ export function createStudyApp(options) {
         const p = subjectProgress(s.id);
         const list = itemsOf(s.id, ui.tab);
         const section = SECTION[ui.tab];
-        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : 'إضافة عنصر';
+        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : 'إضافة عنصر');
         return `
 <div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
@@ -1048,7 +1048,7 @@ export function createStudyApp(options) {
         const hints = {
             lectures: 'ضيف محاضرة PDF أو صورة أو فيديو، أو لينك محاضرة أونلاين.',
             summaries: 'الملخصات والملازم — ملف أو نص جاهز للمراجعة.',
-            basma: 'مفتاح البصمجة: الملفات والأكواد اللي بتحتاجها هنا.',
+            basma: 'مفتاح البصمجة: ارفع فيديوهات البصمة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
             exams: 'ضيف امتحان تفاعلي جديد، أو ارفع امتحان جاهز بصيغة JSON.',
             homework: 'الواجب هنا امتحان تفاعلي كمان: سؤال ورا سؤال مع تصحيح فوري.',
         };
