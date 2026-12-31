@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.6.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -317,6 +317,8 @@ export function createStudyApp(options) {
     const state = { destroyed: false, saveTimer: 0 };
     const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false };
     let pendingRecovery = null;
+    /* in-app updates: version.json is published with every build */
+    const updateState = { available: false, latest: '', checking: false };
     const MAX_UPLOAD = 50 * 1024 * 1024;
     const uploads = [];
 
@@ -938,7 +940,7 @@ export function createStudyApp(options) {
         else if (ui.screen === 'stats') html = statsHTML();
         else if (ui.screen === 'account') html = accountHTML();
         else html = libraryHTML();
-        main.innerHTML = '<div class="st-screen" data-screen="' + ui.screen + '">' + html + '</div>';
+        main.innerHTML = updateBannerHTML() + '<div class="st-screen" data-screen="' + ui.screen + '">' + html + '</div>';
         app.querySelectorAll('.st-nav-btn').forEach(b => {
             b.setAttribute('aria-current', b.dataset.screen === ui.screen ? 'page' : 'false');
         });
@@ -1184,6 +1186,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
     <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
+  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>` : ''}
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
   <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>` : ''}
 </div>`;
@@ -2330,6 +2333,8 @@ ${it.cloudPath ? (it.blobId
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
+            case 'update-now': void applyUpdate(); break;
+            case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id + '/lectures'); break;
             case 'subject-menu': openSubjectMenu(id); break;
             case 'back': go('#/library'); break;
@@ -2412,7 +2417,12 @@ ${it.cloudPath ? (it.blobId
         }
         if (e.key === 'Enter' && e.target && e.target.id === 'st-q') e.target.blur();
     }
-    function onHash() { if (ui.ready) applyRoute(location.hash); }
+    function onHash() {
+        if (!ui.ready) return;
+        const rec = (() => { try { return detectRecovery(); } catch (e) { return null; } })();
+        if (rec) { void runRecovery(rec); return; }
+        applyRoute(location.hash);
+    }
     function onStorageEvent(e) { /* single-device app; nothing to sync */ }
 
     /* ---------- bundled content (seed) ---------- */
@@ -2512,28 +2522,102 @@ ${it.cloudPath ? (it.blobId
     }
 
     /* ---------- boot ---------- */
+    async function checkUpdate(manual) {
+        if (updateState.checking) return;
+        updateState.checking = true;
+        try {
+            const res = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
+            if (!res.ok) { if (manual) toast('مش قادر أتحقق من التحديث', 'error'); return; }
+            const j = await res.json();
+            const latest = String(j.version || '');
+            if (latest && latest !== APP_VERSION) {
+                const fresh = !updateState.available;
+                updateState.available = true; updateState.latest = latest;
+                render();
+                if (manual && fresh) toast('في تحديث جديد');
+            } else {
+                updateState.available = false;
+                if (manual) toast('انت على آخر نسخة (' + APP_VERSION + ')');
+            }
+        } catch (e) {
+            if (manual) toast('مش قادر أتحقق من التحديث', 'error');
+        } finally {
+            updateState.checking = false;
+        }
+    }
+    async function applyUpdate() {
+        const btn = mount.querySelector('[data-act="update-now"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'بيحدّث…'; }
+        try {
+            if ('serviceWorker' in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg) {
+                    try { await reg.update(); } catch (e) {}
+                    const w = reg.waiting || reg.installing;
+                    if (w) { try { w.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {} }
+                    await new Promise(r => setTimeout(r, 500));
+                }
+            }
+            try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } catch (e) {}
+            location.reload();
+        } catch (e) { location.reload(); }
+    }
+    function updateBannerHTML() {
+        if (!updateState.available) return '';
+        return `<div class="st-banner is-update">${icon('download')}<span>في تحديث جديد (${esc(updateState.latest || '')}) — اضغط لتحديث التطبيق من غير ما تمسحه.</span>
+  <button class="st-btn st-btn-primary st-banner-btn" data-act="update-now">حدّث الآن</button></div>`;
+    }
+
+    /* a recovery link can arrive as a fresh page load or as a hash change */
+    function detectRecovery() {
+        const raw = ((location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, ''))
+            .replace(/&+/g, '&').replace(/^&|&$/g, '');
+        const p = new URLSearchParams(raw);
+        const access = p.get('access_token');
+        const code = p.get('code');
+        const errCode = p.get('error_code') || p.get('error');
+        let rec = null;
+        if (access && (p.get('refresh_token') || p.get('type') === 'recovery')) rec = { kind: 'implicit', access, refresh: p.get('refresh_token') };
+        else if (code) rec = { kind: 'code', code };
+        else if (errCode) rec = { kind: 'error', detail: p.get('error_description') || errCode };
+        if (!rec) return null;
+        try { history.replaceState(null, '', location.pathname + '#/account'); } catch (e) {}
+        return rec;
+    }
+    async function runRecovery(rec) {
+        ui.screen = 'account';
+        ui.authMode = 'reset';
+        render();
+        if (!cloudState.client) return;
+        if (rec.kind === 'error') {
+            ui.authMode = 'forgot';
+            cloudState.error = 'لينك تغيير كلمة السر انتهت مدته أو اتستخدم قبل كده — اطلب لينك جديد من هنا.';
+            render();
+            return;
+        }
+        try {
+            if (rec.kind === 'code') await cloudState.client.exchangeCode(rec.code);
+            else await cloudState.client.adoptSession(rec.access, rec.refresh);
+            const sess = await cloudState.client.session();
+            cloudState.user = sess ? sess.user : null;
+            ui.authMode = 'reset';
+            cloudState.error = '';
+        } catch (e) {
+            ui.authMode = 'reset';
+            const msg = String((e && e.message) || '');
+            cloudState.error = /jwt|token|expired|invalid|صالح|code/i.test(msg)
+                ? 'اللينك مش صالح أو انتهت مدته — اضغط «رجوع» واطلب لينك جديد.'
+                : (msg || 'اللينك مش صالح — اطلب لينك جديد');
+        }
+        go('#/account');
+        render();
+    }
+
     async function boot() {
         seedDoc = await loadSeedDoc();
         /* a password-reset link comes back as #access_token=…&type=recovery;
            take the tokens out of the hash before the router sees it */
-        try {
-            const raw = ((location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, ''))
-                .replace(/&+/g, '&').replace(/^&|&$/g, '');
-            const p = new URLSearchParams(raw);
-            const access = p.get('access_token');
-            const code = p.get('code');
-            const errCode = p.get('error_code') || p.get('error');
-            if (access && (p.get('refresh_token') || p.get('type') === 'recovery')) {
-                pendingRecovery = { kind: 'implicit', access, refresh: p.get('refresh_token') };
-            } else if (code) {
-                pendingRecovery = { kind: 'code', code };
-            } else if (errCode) {
-                pendingRecovery = { kind: 'error', detail: p.get('error_description') || errCode };
-            }
-            if (pendingRecovery) {
-                try { history.replaceState(null, '', location.pathname + '#/account'); } catch (e) {}
-            }
-        } catch (e) {}
+        try { pendingRecovery = detectRecovery(); } catch (e) { pendingRecovery = null; }
         try {
             await storage.init();
             const loaded = await storage.load();
@@ -2590,26 +2674,14 @@ ${it.cloudPath ? (it.blobId
         if (ui.screen === 'library') setTimeout(maybeWelcome, 260);
         /* the cloud connects after the app is on screen, so a slow or missing
            server never keeps the app from opening */
+        setTimeout(() => { void checkUpdate(false); }, 5000);
+        setInterval(() => { void checkUpdate(false); }, 10 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkUpdate(false); });
         setTimeout(() => {
             initCloud().then(async () => {
                 if (pendingRecovery && cloudState.client) {
                     const rec = pendingRecovery; pendingRecovery = null;
-                    if (rec.kind === 'error') { go('#/account'); render(); return; }
-                    try {
-                        if (rec.kind === 'code') await cloudState.client.exchangeCode(rec.code);
-                        else await cloudState.client.adoptSession(rec.access, rec.refresh);
-                        const sess = await cloudState.client.session();
-                        cloudState.user = sess ? sess.user : null;
-                        ui.authMode = 'reset';
-                        cloudState.error = '';
-                    } catch (e) {
-                        ui.authMode = 'reset';
-                        const msg = String((e && e.message) || '');
-                        cloudState.error = /jwt|token|expired|invalid|صالح|code/i.test(msg)
-                            ? 'اللينك مش صالح أو انتهت مدته — اضغط «رجوع» واطلب لينك جديد، أو اكتب كلمة سر جديدة لو اللينك لسه شغال.'
-                            : (msg || 'اللينك مش صالح — اطلب لينك جديد');
-                    }
-                    go('#/account'); render();
+                    await runRecovery(rec);
                     return;
                 }
                 render(); if (ui.screen === 'settings') void paintUsage();
@@ -2631,6 +2703,7 @@ ${it.cloudPath ? (it.blobId
         },
         // used by tests and the shell
         addSubject, addItem, updateItem, toggleDone, deleteItem, data, ui, go, render,
+        checkUpdate, applyUpdate, updateState,
         get storageKind() { return storage.kind + ':' + storage.mode; },
     };
     return api;
