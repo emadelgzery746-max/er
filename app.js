@@ -2563,7 +2563,10 @@ ${it.cloudPath ? (it.blobId
                         ui.authMode = 'reset';
                     } catch (e) {
                         ui.authMode = 'forgot';
-                        cloudState.error = e.message || 'اللينك مش صالح — اطلب لينك جديد';
+                        const msg = String((e && e.message) || '');
+                        cloudState.error = /jwt|token|expired|invalid|صالح/i.test(msg)
+                            ? 'لينك تغيير كلمة السر مش صالح أو انتهت مدته — اطلب لينك جديد من «نسيت كلمة السر».'
+                            : (msg || 'اللينك مش صالح — اطلب لينك جديد');
                     }
                     go('#/account'); render();
                     return;
