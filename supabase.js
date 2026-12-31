@@ -128,6 +128,36 @@ export function createCloud(opts) {
         err.needsConfirm = true;
         throw err;
     }
+    /* no email: a proper anonymous account when the project allows it,
+       otherwise a device-only account with a hidden id instead of an email */
+    async function signUpGuest({ password, name }) {
+        try {
+            const res = await client.auth.signInAnonymously({ options: { data: { display_name: String(name || '').trim() } } });
+            if (res && !res.error && res.data && res.data.session) {
+                try { if (password) await client.auth.updateUser({ password: String(password) }); } catch (e) {}
+                me = res.data.session.user;
+                return res.data.session;
+            }
+            const code = String((res && res.error && (res.error.code || res.error.error_code)) || '');
+            if (code && code !== 'anonymous_provider_disabled') {
+                throw new Error(authMessage(res.error.message, 'مش قادر أعمل الحساب', code));
+            }
+        } catch (e) {
+            const code = String((e && (e.code || e.error_code)) || '');
+            if (code && code !== 'anonymous_provider_disabled' && !/anonymous/i.test(String(e.message || ''))) {
+                throw new Error(authMessage(e.message, 'مش قادر أعمل الحساب', code));
+            }
+        }
+        const raw = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : (String(Date.now()) + Math.random());
+        const tag = String(raw).replace(/[^a-z0-9]/gi, '').slice(0, 12).toLowerCase();
+        return signUp({ email: 'guest-' + tag + '@er-guest.local', password, name });
+    }
+    function isGuestUser() {
+        const u = me || null;
+        if (!u) return false;
+        if (u.is_anonymous) return true;
+        return /@er-guest\.local$/i.test(String(u.email || ''));
+    }
     async function signIn({ email, password }) {
         const res = await client.auth.signInWithPassword({
             email: String(email || '').trim(),
@@ -460,7 +490,7 @@ export function createCloud(opts) {
 
     return {
         client, url, key,
-        session, authError, signIn, signUp, signOut, resetPassword, adoptSession, exchangeCode, setNewPassword,
+        session, authError, signIn, signUp, signUpGuest, isGuestUser, signOut, resetPassword, adoptSession, exchangeCode, setNewPassword,
         detectVisibility,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
