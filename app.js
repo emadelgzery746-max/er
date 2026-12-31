@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.10.1';
+export const APP_VERSION = '3.10.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1024,7 +1024,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     function openEmailHelp() {
         openSheet(sheetHead('الإيميل ليه؟', 'اختياري بس مفيد') + `
 <div class="st-sheet-body">
-  <p class="st-muted">الإيميل هو اللي بيخليك ترجّع حسابك لو نسيت كلمة السر، وتقدر تدخل من أي جهاز. من غيره الحساب مربوط بالجهاز ده بس.</p>
+  <p class="st-muted">الإيميل هو اللي بيحفظ حسابك وبيخليك ترجّع بياناتك وتدخل من أي جهاز. من غيره الحساب مربوط بالجهاز ده بس.</p>
 </div>
 <div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="close">تمام</button></div>`, {
             onAction(act) { if (act === 'close') closeSheet(); },
@@ -1033,7 +1033,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     function openGuestWarning(draft) {
         openSheet(sheetHead('متأكد إنك مش عايز تحط إيميل؟', 'الخطوة دي مهمة') + `
 <div class="st-sheet-body">
-  <p class="st-error">لو سجلت من غير إيميل، بياناتك هتفضل على الجهاز ده بس. لو مسحت التطبيق أو غيّرت الموبايل، هتفقد كل حاجة ومش هتقدر ترجّعها.</p>
+  <p class="st-error">لو سجلت من غير إيميل، بياناتك على البرنامج ممكن تضيع، وهتحتاج تسجل من جديد لو رجعت. تحب تكمّل؟</p>
 </div>
 <div class="st-sheet-foot">
   <button class="st-btn st-btn-primary" data-sact="guest-go">كمّل من غير إيميل</button>
