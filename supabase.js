@@ -241,7 +241,12 @@ export function createCloud(opts) {
                 id: a.id, itemId: a.item_id, score: a.score, total: a.total,
                 percent: a.percent, at: Date.parse(a.created_at) || Date.now(),
             })),
-            profiles: (profiles.data || []).map(p => ({ id: p.id, name: p.display_name || '', role: p.role || 'viewer' })),
+            profiles: (profiles.data || []).map(p => ({
+                id: p.id, name: p.display_name || '', role: p.role || 'viewer',
+                status: p.status || 'active',
+                joinedAt: Date.parse(p.created_at) || 0,
+                lastSeen: p.last_seen ? (Date.parse(p.last_seen) || 0) : 0,
+            })),
         };
         return doc;
     }
@@ -323,6 +328,50 @@ export function createCloud(opts) {
         const res = await client.from('notice_reads').upsert(rows, { onConflict: 'user_id,notice_id' });
         return !res.error;
     }
+    /* ---------- admin: users ---------- */
+    async function loadUsers() {
+        const res = await client.rpc('admin_user_list');
+        if (res.error) return null;
+        return (res.data || []).map(u => ({
+            id: u.id, email: u.email || '', name: u.name || '', role: u.role || 'viewer',
+            status: u.status || 'active',
+            joinedAt: Date.parse(u.created_at) || 0,
+            lastSeen: u.last_seen ? (Date.parse(u.last_seen) || 0) : 0,
+        }));
+    }
+    async function touchMe() {
+        try { await client.rpc('touch_me'); } catch (e) {}
+        return true;
+    }
+    async function sendWarning(userId, text) {
+        unwrap(await client.from('notices').insert({
+            kind: 'broadcast', title: 'تحذير', body: String(text || ''), user_id: userId, created_by: me ? me.id : null,
+        }), 'warning');
+        return true;
+    }
+    async function setUserStatus(userId, status) {
+        const row = { status: status === 'removed' ? 'removed' : 'active' };
+        row.removed_at = status === 'removed' ? new Date().toISOString() : null;
+        unwrap(await client.from('profiles').update(row).eq('id', userId), 'user status');
+        return true;
+    }
+    async function logAction(kind, userId, body) {
+        try {
+            await client.from('admin_actions').insert({ kind, user_id: userId, body: String(body || ''), admin_id: me ? me.id : null });
+        } catch (e) {}
+        return true;
+    }
+    async function loadActions() {
+        const res = await client.from('admin_actions').select('id,kind,user_id,body,created_at').order('created_at', { ascending: false }).limit(100);
+        if (res.error) return [];
+        return (res.data || []).map(a => ({ id: a.id, kind: a.kind, userId: a.user_id, body: a.body || '', at: Date.parse(a.created_at) || 0 }));
+    }
+    async function userProgress(userId) {
+        const res = await client.from('progress').select('item_id,completed,updated_at').eq('user_id', userId);
+        if (res.error) return [];
+        return (res.data || []).map(r => ({ itemId: r.item_id, completed: !!r.completed, at: Date.parse(r.updated_at) || 0 }));
+    }
+
     async function addNotice(n) {
         const row = {
             kind: n.kind === 'content' ? 'content' : 'broadcast',
@@ -415,6 +464,7 @@ export function createCloud(opts) {
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
         loadNotices, loadNoticeReads, markNoticesRead, addNotice, deleteNotice,
+    loadUsers, touchMe, sendWarning, setUserStatus, logAction, loadActions, userProgress,
     saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
         get userId() { return me ? me.id : null; },
         get email() { return me ? me.email : null; },
