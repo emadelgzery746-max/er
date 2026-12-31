@@ -881,3 +881,13 @@ body {
 .st-jump-dot.is-here { background: var(--st-accent); border-color: var(--st-accent); color: #fff; }
 .st-exam-nav { display: flex; gap: 8px; align-items: center; }
 .st-exam-nav .st-btn { flex: 1; }
+
+/* ---------- قارئ PDF ---------- */
+.st-pdf{display:flex;flex-direction:column;gap:8px}
+.st-pdf-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border-radius:12px;background:var(--st-soft,rgba(148,163,184,.12))}
+.st-pdf-zoomval{font-size:13px;font-weight:700;min-width:44px;text-align:center}
+.st-pdf-count{font-size:13px;font-weight:700;margin-inline-start:auto;color:var(--st-muted,#94a3b8)}
+.st-pdf-nav{display:flex;gap:4px}
+.st-pdf-pages{max-height:58vh;overflow:auto;display:flex;flex-direction:column;gap:8px;border-radius:12px;background:rgba(148,163,184,.08);padding:6px}
+.st-pdf-page{width:100%;height:auto;border-radius:8px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.st-pdf-load{font-size:13px;color:var(--st-muted,#94a3b8);padding:14px;text-align:center}
