@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.7';
+export const APP_VERSION = '3.15.8';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -379,7 +379,6 @@ export function createStudyApp(options) {
             return 'خلصت ' + x.done + ' من ' + x.total + ' ' + (x.total === 1 ? w[0] : w[1]);
         });
         const list = maxParts ? parts.slice(0, maxParts) : parts;
-        if (maxParts && parts.length > maxParts) list.push('+' + (parts.length - maxParts));
         return list;
     }
     const dayKey = d => {
