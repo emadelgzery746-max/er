@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.6';
+export const APP_VERSION = '3.8.7';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -623,8 +623,17 @@ export function createStudyApp(options) {
     function notifState() {
         try { return ('Notification' in window) ? Notification.permission : 'unsupported'; } catch (e) { return 'unsupported'; }
     }
+    function notifMuted() { return !!(data.settings && data.settings.notifMuted); }
+    function toggleMute() {
+        data.settings.notifMuted = !notifMuted();
+        rememberTheme();
+        touch();
+        toast(notifMuted() ? 'الإشعارات اتكتمت — الرسايل هتفضل تيجي في شاشة الرسايل' : 'الإشعارات رجعت');
+        render();
+    }
     async function systemNotice(title, body, id) {
         try {
+            if (notifMuted()) return false;
             if (notifState() !== 'granted') return false;
             const reg = await navigator.serviceWorker.ready;
             if (!reg || !reg.showNotification) return false;
@@ -633,6 +642,8 @@ export function createStudyApp(options) {
                 icon: './icons/icon-192.png',
                 badge: './icons/icon-192.png',
                 tag: 'er-notice-' + (id || Date.now()),
+                requireInteraction: false,
+                silent: false,
                 data: { url: './#/notices' },
             });
             return true;
@@ -655,6 +666,7 @@ export function createStudyApp(options) {
     }
     function notifyLocal() {
         try {
+            if (notifMuted()) return;
             if (!('Notification' in window) || Notification.permission !== 'granted') return;
             const n = (cloudState.notices || []).find(x => (cloudState.readIds || []).indexOf(x.id) < 0);
             if (!n) return;
@@ -674,8 +686,16 @@ export function createStudyApp(options) {
             return d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
         } catch (e) { return ''; }
     }
+    function dismissedIds() { return Array.isArray(data.settings.dismissedNotices) ? data.settings.dismissedNotices : []; }
+    function dismissNotice(id) {
+        const d = dismissedIds();
+        if (d.indexOf(id) < 0) d.push(id);
+        data.settings.dismissedNotices = d.slice(-200);
+        touch(); render();
+    }
     function noticesHTML() {
-        const list = cloudState.notices || [];
+        const gone = dismissedIds();
+        const list = (cloudState.notices || []).filter(n => gone.indexOf(n.id) < 0);
         const admin = isAdmin();
         const compose = admin ? `
 <div class="st-panel st-compose">
@@ -696,6 +716,11 @@ export function createStudyApp(options) {
       : 'شغّل الإشعارات عشان يوصلك إشعار في شريط الموبايل أول ما ينزل محتوى جديد أو رسالة.'}</p>
   <button class="st-btn st-btn-soft st-btn-block" data-act="notif-on">تشغيل الإشعارات</button>
 </div>`);
+        const muteRow = `
+<div class="st-mute-row">
+  <span>${icon('bell')} إشعارات الموبايل ${notifMuted() ? '<b class="st-mute-off">مكتومة</b>' : '<b class="st-mute-on">شغالة</b>'}</span>
+  <button class="st-switch" data-act="notif-mute" aria-pressed="${notifMuted()}" aria-label="كتم الإشعارات"><i></i></button>
+</div>`;
         const rows = list.length ? list.map(n => `
 <div class="st-notice${(cloudState.readIds || []).indexOf(n.id) < 0 ? ' is-new' : ''}" data-id="${esc(n.id)}">
   <div class="st-notice-head">
@@ -704,10 +729,11 @@ export function createStudyApp(options) {
   </div>
   <b class="st-notice-title">${esc(n.title)}</b>
   ${n.body ? `<p class="st-notice-body">${esc(n.body)}</p>` : ''}
-  ${admin ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-del" data-id="${esc(n.id)}">مسح</button>` : ''}
+  <button class="st-notice-x" data-act="notice-hide" data-id="${esc(n.id)}" aria-label="شيل الإشعار">×</button>
+  ${admin ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-del" data-id="${esc(n.id)}">مسح للكل</button>` : ''}
 </div>`).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'ابعت أول رسالة من الفوق وهتظهر هنا وعند كل الطلاب.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
         return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>${list.length ? `<span class="st-chip">${list.length}</span>` : ''}</div>
-${cloudBannerHTML()}${permCard}${compose}<div class="st-notice-list">${rows}</div>`;
+${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">${rows}</div>`;
     }
     function sendNotice() {
         if (!cloudState.client || !isAdmin() || cloudState.noticeBusy) return;
@@ -1572,6 +1598,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
   <button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>
   <button class="st-btn st-btn-soft" data-act="notif-on">${icon('bell')} تشغيل الإشعارات</button>
+  <button class="st-btn st-btn-soft" data-act="notif-mute">${icon('bell')} ${notifMuted() ? 'رجّع الإشعارات' : 'اكتم الإشعارات'}</button>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
   <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>` : ''}
 </div>`;
@@ -2779,6 +2806,8 @@ ${it.cloudPath ? (it.blobId
             case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
             case 'notice-send': sendNotice(); break;
             case 'notif-on': void askNotifications(); break;
+            case 'notif-mute': toggleMute(); break;
+            case 'notice-hide': dismissNotice(t.dataset.id); break;
             case 'notice-del': deleteNotice(t.dataset.id); break;
             case 'q-view': ui.qView = t.dataset.view || 'part'; render(); break;
             case 'sum-view': ui.sumView = t.dataset.view || 'sum'; render(); break;
@@ -3133,6 +3162,38 @@ ${it.cloudPath ? (it.blobId
                 cloudState.error = 'لينك تغيير كلمة السر انتهت مدته أو اتستخدم قبل كده — اطلب لينك جديد من هنا.';
             }
         }
+        /* swipe a notice away, like a phone notification */
+        let swipe = null;
+        mount.addEventListener('pointerdown', (e) => {
+            const card = e.target && e.target.closest ? e.target.closest('.st-notice') : null;
+            if (!card) return;
+            if (e.target.closest('button') && !e.target.closest('.st-notice-x')) return;
+            swipe = { card, id: card.dataset.id, x0: e.clientX, y0: e.clientY, dx: 0, active: true };
+            card.style.transition = 'none';
+        });
+        mount.addEventListener('pointermove', (e) => {
+            if (!swipe || !swipe.active) return;
+            const dx = e.clientX - swipe.x0, dy = e.clientY - swipe.y0;
+            if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) { swipe.active = false; swipe.card.style.transform = ''; swipe.card.style.opacity = ''; return; }
+            swipe.dx = dx;
+            swipe.card.style.transform = 'translateX(' + dx + 'px)';
+            swipe.card.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 220));
+        });
+        const endSwipe = () => {
+            if (!swipe) return;
+            const cur = swipe; swipe = null;
+            cur.card.style.transition = '';
+            if (cur.active && Math.abs(cur.dx) > 88) {
+                cur.card.style.transform = 'translateX(' + (cur.dx > 0 ? 460 : -460) + 'px)';
+                cur.card.style.opacity = '0';
+                setTimeout(() => dismissNotice(cur.id), 150);
+            } else {
+                cur.card.style.transform = '';
+                cur.card.style.opacity = '';
+            }
+        };
+        mount.addEventListener('pointerup', endSwipe);
+        mount.addEventListener('pointercancel', endSwipe);
         mount.addEventListener('click', onClick);
         mount.addEventListener('input', onInput);
         mount.addEventListener('keydown', onKey);
