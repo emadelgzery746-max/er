@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.5.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -684,11 +684,13 @@ export function createStudyApp(options) {
 
     function accountHTML() {
         const tab = ui.authTab || 'in';
-        if (cloudState.user) {
+        const mode = ui.authMode || 'in';
+        /* a password-recovery link creates a session first; the set-password
+           form still has to win over the signed-in panel */
+        if (cloudState.user && mode !== 'reset') {
             return `<div class="st-section-head"><h3>الحساب</h3></div>${accountPanelHTML()}`;
         }
         const draft = ui.authDraft || { name: '', email: '' };
-        const mode = ui.authMode || 'in';
         if (mode === 'forgot' || mode === 'reset') {
             const isReset = mode === 'reset';
             return `
@@ -947,7 +949,7 @@ export function createStudyApp(options) {
         if (ui.screen === 'search') { const q = app.querySelector('#st-q'); if (q && document.activeElement !== q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } }
         if (ui.screen === 'settings') void paintUsage();
         if (ui.screen === 'subject') {
-            const active = app.querySelector('.st-tab[aria-selected="true"]');
+            const active = mount.querySelector('.st-tab[aria-selected="true"]');
             if (active && active.scrollIntoView) { try { active.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
         }
     }
@@ -1623,6 +1625,18 @@ ${it.cloudPath ? (it.blobId
             if (!w) toast('المتصفح منع الفتح — استخدم تنزيل', 'error');
         } catch (e) { toast('مش قادر أفتح الملف هنا — جرّب تنزيل', 'error'); }
     }
+    /* downloaded files carry an ER prefix and the lecture name */
+    function downloadFileName(it) {
+        const raw = String((it && (it.title || it.name)) || 'محاضرة');
+        const m = /\.([a-z0-9]{2,5})$/i.exec(String((it && it.name) || ''));
+        let ext = m ? '.' + m[1].toLowerCase() : '';
+        if (!ext && it && it.fileKind === 'video') ext = '.mp4';
+        if (!ext && it && it.fileKind === 'pdf') ext = '.pdf';
+        let base = raw.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim();
+        if (ext && base.toLowerCase().endsWith(ext)) base = base.slice(0, -ext.length);
+        base = base.replace(/^ER\s*-\s*/i, '').trim() || 'محاضرة';
+        return ('ER - ' + base + ext).slice(0, 120);
+    }
     async function downloadFile(it) {
         let url = await blobUrlFor(it);
         if (!url) { toast('الملف مش موجود', 'error'); return; }
@@ -1634,7 +1648,7 @@ ${it.cloudPath ? (it.blobId
         }
         try {
             const a = document.createElement('a');
-            a.href = url; a.download = it.name || it.title;
+            a.href = url; a.download = downloadFileName(it);
             document.body.appendChild(a); a.click(); a.remove();
             toast('بيتنزّل');
         } catch (e) { toast('التنزيل مش متاح هنا', 'error'); }
