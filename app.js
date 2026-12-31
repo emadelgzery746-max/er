@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.1.0';
+export const APP_VERSION = '3.2.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -314,6 +314,7 @@ export function createStudyApp(options) {
         authMode: 'in',
         examFilter: 'all',
         examView: '',
+        sumView: '',
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
@@ -1025,11 +1026,14 @@ export function createStudyApp(options) {
         const examView = ui.tab === 'exams' ? (ui.examView || '') : '';
         const partExams = all.filter(it => !!examPartId(it));
         const fullExams = all.filter(it => !examPartId(it));
-        const list = ui.tab === 'exams'
-            ? (examView === 'part' ? partExams : examView === 'full' ? fullExams : [])
-            : all;
+        const sumView = ui.tab === 'summaries' ? (ui.sumView || '') : '';
+        const sumDocs = all.filter(it => sumSub(it) === 'sum');
+        const sumBasma = all.filter(it => sumSub(it) === 'basma');
+        let list = all;
+        if (ui.tab === 'exams') list = examView === 'part' ? partExams : examView === 'full' ? fullExams : [];
+        else if (ui.tab === 'summaries') list = sumView === 'sum' ? sumDocs : sumView === 'basma' ? sumBasma : [];
         const section = SECTION[ui.tab];
-        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : (ui.tab === 'summaries' ? 'إضافة PDF' : 'إضافة عنصر'));
+        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : (ui.tab === 'summaries' ? (ui.sumView === 'basma' ? 'إضافة PDF بصمة' : 'إضافة PDF ملخص') : 'إضافة عنصر'));
         return `
 <div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
@@ -1048,6 +1052,23 @@ export function createStudyApp(options) {
   <h3>${section.name}</h3>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
 </div>
+${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
+  <button class="st-choice-card" data-act="sum-view" data-view="sum">
+    <span class="st-choice-ico">${icon('file')}</span>
+    <span class="st-choice-body"><strong>الملخصات</strong><small>ملفات PDF للمراجعة · ${sumDocs.length}</small></span>
+    <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
+  </button>
+  <button class="st-choice-card" data-act="sum-view" data-view="basma">
+    <span class="st-choice-ico">${icon('key')}</span>
+    <span class="st-choice-body"><strong>مفتاح البصمة (PDF)</strong><small>ملفات PDF للبصمة · ${sumBasma.length}</small></span>
+    <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
+  </button>
+</div>` : ''}
+${ui.tab === 'summaries' && sumView ? `<div class="st-exam-viewbar">
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view-back">${icon('back')} رجوع للاختيار</button>
+  <strong>${sumView === 'sum' ? 'الملخصات' : 'مفتاح البصمة (PDF)'}</strong>
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمة' : 'الملخصات'}</button>
+</div>` : ''}
 ${ui.tab === 'exams' && !examView ? `<div class="st-exam-choice">
   <button class="st-choice-card" data-act="exam-view" data-view="part">
     <span class="st-choice-ico">${icon('layers')}</span>
@@ -1065,7 +1086,7 @@ ${ui.tab === 'exams' && examView ? `<div class="st-exam-viewbar">
   <strong>${examView === 'part' ? 'امتحانات الأجزاء' : 'امتحانات شاملة'}</strong>
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="exam-view" data-view="${examView === 'part' ? 'full' : 'part'}">${examView === 'part' ? 'الشاملة' : 'الأجزاء'}</button>
 </div>` : ''}
-${ui.tab === 'exams' && !examView ? '' : `<div class="st-list">
+${(ui.tab === 'exams' && !examView) || (ui.tab === 'summaries' && !sumView) ? '' : `<div class="st-list">
   ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
 </div>`}`;
     }
@@ -1096,6 +1117,8 @@ ${ui.tab === 'exams' && !examView ? '' : `<div class="st-list">
         const lec = itemById(id);
         return lec ? 'جزء: ' + lec.title : 'جزء محذوف';
     }
+    /* داخل الملخصات: ملخصات PDF و مفتاح البصمة PDF */
+    function sumSub(it) { return String((it && it.text) || '') === 'sub:basma' ? 'basma' : 'sum'; }
     function partSelectHTML(subjectId, selected) {
         const lectures = itemsOf(subjectId, 'lectures');
         return `<label class="st-label" for="exam-part">الامتحان تابع لإيه؟</label>
@@ -1468,7 +1491,8 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
         let added = 0;
         for (const f of files) {
             try {
-                await addItem(subjectId, section, { kind: 'file', file: f, title: f.name.replace(/\.[^.]+$/, '') });
+                await addItem(subjectId, section, { kind: 'file', file: f, title: f.name.replace(/\.[^.]+$/, ''),
+                    text: (section === 'summaries' && ui.sumView === 'basma') ? 'sub:basma' : undefined });
                 added++;
             } catch (e) { toast('مشكلة في تخزين ' + f.name, 'error'); }
         }
@@ -2400,6 +2424,8 @@ ${it.cloudPath ? (it.blobId
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
             case 'exam-view': ui.examView = t.dataset.view || 'part'; render(); break;
+            case 'sum-view': ui.sumView = t.dataset.view || 'sum'; render(); break;
+            case 'sum-view-back': ui.sumView = ''; render(); break;
             case 'exam-view-back': ui.examView = ''; render(); break;
             case 'update-now': void applyUpdate(); break;
             case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
