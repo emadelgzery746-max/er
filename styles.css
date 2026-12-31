@@ -977,3 +977,7 @@ body {
 /* تنبيه لطيف في الرسايل */
 .st-notice.is-nudge { border-color: color-mix(in srgb, var(--st-accent) 40%, var(--st-line)); background: var(--st-accent-soft); }
 .st-notice.is-nudge .st-notice-title { color: var(--st-ink); }
+
+/* بانر وضع الطالب للأدمن */
+.st-banner.is-view { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.st-banner.is-view .st-btn { flex: none; }
