@@ -12,14 +12,29 @@ export const DEFAULT_CLOUD = {
     key: 'sb_publishable_L8zQIbg4wSuhOkfZ74PCTA_NNLOVtUF',
 };
 
-function authMessage(msg, fallback) {
+/* Honest auth errors: the server code decides the message, so the screen can
+   say whether it is the password, an unconfirmed email or a rate limit. */
+function authMessage(msg, fallback, code) {
     const m = String(msg || '');
-    if (/invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر غلط';
-    if (/email not confirmed/i.test(m)) return 'الإيميل لسه مش متأكد — اقفل "Confirm email" من Supabase (Authentication ← Providers ← Email)';
-    if (/user already registered/i.test(m)) return 'الإيميل ده معمول بيه حساب قبل كده — جرّب تدخل بيه';
-    if (/password should be at least/i.test(m)) return 'كلمة السر قصيرة — 6 حروف على الأقل';
-    if (/rate limit|too many requests/i.test(m)) return 'محاولات كتير في وقت قصير — استنى شوية وجرّب تاني';
-    if (/failed to fetch|networkerror|load failed/i.test(m)) return 'مش قادر أوصل للسيرفر — اتأكد من النت';
+    const c = String(code || '');
+    if (c === 'invalid_credentials' || /invalid login credentials/i.test(m)) {
+        return 'الإيميل أو كلمة السر غلط. لو الإيميل صح ومش فاكر كلمة السر، اضغط «نسيت كلمة السر؟» تحت ونجددها.';
+    }
+    if (c === 'email_not_confirmed' || /email not confirmed/i.test(m)) {
+        return 'الإيميل لسه مش متأكد. افتح الرسالة اللي جتلك على الإيميل ودوس على لينك التأكيد، وبعدها ادخل عادي.';
+    }
+    if (c === 'user_already_exists' || c === 'email_exists' || /user already registered/i.test(m)) {
+        return 'الإيميل ده معمول بيه حساب قبل كده — جرّب تدخل بيه بدل ما تعمل حساب جديد.';
+    }
+    if (c === 'weak_password' || /password should be at least|weak/i.test(m)) {
+        return 'كلمة السر ضعيفة — 8 حروف على الأقل ويفضل فيها أرقام.';
+    }
+    if (c === 'over_email_send_rate_limit' || c === 'over_request_rate_limit' || /rate limit|too many requests/i.test(m)) {
+        return 'طلبات كتير في وقت قصير — استنى دقيقة وجرّب تاني.';
+    }
+    if (c === 'signup_disabled') return 'التسجيل مقفول على المشروع ده.';
+    if (c === 'email_address_invalid' || /email address .* is invalid/i.test(m)) return 'الإيميل ده مش صالح — اتأكد إنه مكتوب صح.';
+    if (/failed to fetch|networkerror|load failed/i.test(m)) return 'مش قادر أوصل للسيرفر — اتأكد من النت.';
     return m || fallback || 'حصل خطأ';
 }
 
@@ -64,7 +79,7 @@ export function createCloud(opts) {
             password: String(password || ''),
             options: { data: { display_name: String(name || '').trim() } },
         });
-        if (res.error) throw new Error(authMessage(res.error.message, 'مش قادر أعمل الحساب'));
+        if (res.error) throw new Error(authMessage(res.error.message, 'مش قادر أعمل الحساب', res.error.code || res.error.status));
         if (res.data && res.data.session) { me = res.data.session.user; return res.data.session; }
         /* no session: the project still has "Confirm email" on */
         const err = new Error('الحساب اتعمل بس محتاج تأكيد إيميل. اقفل "Confirm email" من Supabase أو أكّد من الإيميل.');
@@ -76,13 +91,33 @@ export function createCloud(opts) {
             email: String(email || '').trim(),
             password: String(password || ''),
         });
-        if (res.error) throw new Error(authMessage(res.error.message));
+        if (res.error) throw new Error(authMessage(res.error.message, '', res.error.code || res.error.status));
         me = res.data && res.data.session ? res.data.session.user : null;
         return res.data.session;
     }
     async function signOut() {
         try { await client.auth.signOut(); } catch (e) { /* ignore */ }
         me = null;
+    }
+    /* Password reset. Supabase mails a link that comes back to this app with
+       #access_token=…&type=recovery; boot() hands those tokens to adoptSession. */
+    async function resetPassword(email, redirectTo) {
+        const res = await client.auth.resetPasswordForEmail(String(email || '').trim(),
+            redirectTo ? { redirectTo } : undefined);
+        if (res.error) throw new Error(authMessage(res.error.message, 'مش قادر أبعت رسالة تغيير كلمة السر', res.error.code || res.error.status));
+        return true;
+    }
+    async function adoptSession(accessToken, refreshToken) {
+        const res = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+        if (res.error) throw new Error(authMessage(res.error.message, 'لينك تغيير كلمة السر مش صالح', res.error.code || res.error.status));
+        me = res.data && res.data.session ? res.data.session.user : null;
+        return res.data ? res.data.session : null;
+    }
+    async function setNewPassword(password) {
+        const res = await client.auth.updateUser({ password: String(password || '') });
+        if (res.error) throw new Error(authMessage(res.error.message, 'مش قادر أغيّر كلمة السر', res.error.code || res.error.status));
+        me = res.data && res.data.user ? res.data.user : me;
+        return me;
     }
 
     /* ---------- reads ---------- */
@@ -270,7 +305,7 @@ export function createCloud(opts) {
 
     return {
         client, url, key,
-        session, signIn, signUp, signOut,
+        session, signIn, signUp, signOut, resetPassword, adoptSession, setNewPassword,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
         saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
