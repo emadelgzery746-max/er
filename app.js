@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.5.0';
+export const APP_VERSION = '2.6.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -1027,8 +1027,13 @@ export function createStudyApp(options) {
   <span class="st-subject-name">${esc(s.name)}</span>
   ${canManage() ? `<button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>` : ''}
 </div>
-<div class="st-tabs" role="tablist">
-  ${SECTIONS.map(sec => `<button class="st-tab" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="${ui.tab === sec.id}">${icon(sec.icon)}<span>${sec.name}</span><b>${countIn(s.id, sec.id)}</b></button>`).join('')}
+<div class="st-section-list" role="tablist">
+  ${SECTIONS.map(sec => `<button class="st-section-row" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="${ui.tab === sec.id}">
+    <span class="st-section-ico">${icon(sec.icon)}</span>
+    <span class="st-section-name">${sec.name}</span>
+    <b class="st-section-count">${countIn(s.id, sec.id)}</b>
+    <span class="st-section-chev">${icon('back', 'st-ico-flip')}</span>
+  </button>`).join('')}
 </div>
 <div class="st-section-head">
   <h3>${section.name}</h3>
