@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -311,10 +311,12 @@ export function createStudyApp(options) {
         blobUrls: new Map(),
         hasSeed: false,
         authTab: 'in',
+        authMode: 'in',
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
-    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', syncedAt: 0, busy: false };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false };
+    let pendingRecovery = null;
     const MAX_UPLOAD = 50 * 1024 * 1024;
     const uploads = [];
 
@@ -557,10 +559,54 @@ export function createStudyApp(options) {
         const name = q('#au-name');
         const email = q('#au-email');
         const pass = q('#au-pass');
+        const pass2 = q('#au-pass2');
+        const mode = ui.authMode || 'in';
         const tab = ui.authTab || 'in';
         ui.authDraft = { name, email };
+        cloudState.error = ''; cloudState.notice = '';
+
+        /* 1. «نسيت كلمة السر» — send the reset link */
+        if (mode === 'forgot') {
+            if (!email.trim()) { toast('اكتب إيميلك الأول', 'error'); return; }
+            cloudState.busy = true; render();
+            try {
+                await withTimeout(cloudState.client.resetPassword(email, location.origin + location.pathname),
+                    25000, 'السيرفر مش بيرد — جرّب تاني');
+                cloudState.busy = false;
+                cloudState.notice = 'بعتنالك رسالة على ' + email.trim() + ' فيها لينك تغيير كلمة السر. افتح اللينك من نفس الموبايل، وهتلاقي شاشة تكتب فيها كلمة السر الجديدة.';
+                render();
+            } catch (e) {
+                cloudState.busy = false;
+                cloudState.error = e.message || 'مش قادر أبعت الرسالة';
+                render();
+            }
+            return;
+        }
+
+        /* 2. شاشة كلمة السر الجديدة (بعد ما يفتح لينك الرسالة) */
+        if (mode === 'reset') {
+            if (!pass || pass.length < 8) { toast('كلمة السر 8 حروف على الأقل', 'error'); return; }
+            if (pass !== pass2) { toast('كلمتين السر مش زي بعض', 'error'); return; }
+            cloudState.busy = true; render();
+            try {
+                await withTimeout(cloudState.client.setNewPassword(pass), 25000, 'السيرفر مش بيرد — جرّب تاني');
+                const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
+                cloudState.user = sess ? sess.user : null;
+                cloudState.busy = false;
+                ui.authMode = 'in';
+                if (cloudState.user) { await pullCloud(); toast('كلمة السر اتغيرت ودخلت على حسابك'); go('#/library'); }
+                else { cloudState.notice = 'كلمة السر اتغيرت. ادخل بيها دلوقتي.'; }
+                render();
+            } catch (e) {
+                cloudState.busy = false;
+                cloudState.error = e.message || 'مش قادر أغيّر كلمة السر';
+                render();
+            }
+            return;
+        }
+
         if (!email.trim() || !pass) { toast('اكتب الإيميل وكلمة السر', 'error'); return; }
-        cloudState.busy = true; cloudState.error = ''; render();
+        cloudState.busy = true; render();
         try {
             if (tab === 'up') await withTimeout(cloudState.client.signUp({ email, password: pass, name }), 25000, 'السيرفر مش بيرد — جرّب تاني');
             else await withTimeout(cloudState.client.signIn({ email, password: pass }), 25000, 'السيرفر مش بيرد — جرّب تاني');
@@ -638,6 +684,29 @@ export function createStudyApp(options) {
             return `<div class="st-section-head"><h3>الحساب</h3></div>${accountPanelHTML()}`;
         }
         const draft = ui.authDraft || { name: '', email: '' };
+        const mode = ui.authMode || 'in';
+        if (mode === 'forgot' || mode === 'reset') {
+            const isReset = mode === 'reset';
+            return `
+<div class="st-section-head"><h3>${isReset ? 'كلمة السر الجديدة' : 'نسيت كلمة السر'}</h3></div>
+<div class="st-panel">
+  <p class="st-muted">${isReset
+      ? 'اكتب كلمة السر الجديدة مرتين، وهتتحفظ على حسابك على طول.'
+      : 'اكتب إيميلك وهنبعتلك لينك تغيّر بيه كلمة السر. اللينك صالح لمرة واحدة.'}</p>
+  <div class="st-auth-form">
+    ${isReset ? '' : `<label class="st-label" for="au-email">الإيميل</label>
+    <input id="au-email" class="st-input" type="email" inputmode="email" dir="ltr" autocomplete="email" placeholder="name@example.com" value="${esc(draft.email || '')}">`}
+    ${isReset ? `<label class="st-label" for="au-pass">كلمة السر الجديدة</label>
+    <input id="au-pass" class="st-input" type="password" dir="ltr" autocomplete="new-password" placeholder="8 حروف على الأقل">
+    <label class="st-label" for="au-pass2">اكتبها تاني</label>
+    <input id="au-pass2" class="st-input" type="password" dir="ltr" autocomplete="new-password" placeholder="••••••••">` : ''}
+    <button type="button" class="st-btn st-btn-primary st-btn-block" data-act="auth-submit" ${cloudState.busy ? 'disabled' : ''}>${cloudState.busy ? 'لحظة…' : (isReset ? 'احفظ كلمة السر' : 'ابعت لينك التغيير')}</button>
+    ${cloudState.notice ? `<p class="st-ok">${esc(cloudState.notice)}</p>` : ''}
+    ${cloudState.error ? `<p class="st-error">${esc(cloudState.error)}</p>` : ''}
+  </div>
+  <button type="button" class="st-btn st-btn-soft st-btn-block" data-act="auth-back">رجوع لتسجيل الدخول</button>
+</div>`;
+        }
         return `
 <div class="st-section-head"><h3>الحساب</h3></div>
 <div class="st-panel">
@@ -654,6 +723,7 @@ export function createStudyApp(options) {
     <label class="st-label" for="au-pass">كلمة السر</label>
     <input id="au-pass" class="st-input" type="password" dir="ltr" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}" placeholder="••••••••">
     <button type="button" class="st-btn st-btn-primary st-btn-block" data-act="auth-submit" ${cloudState.busy ? 'disabled' : ''}>${cloudState.busy ? 'لحظة…' : (tab === 'up' ? 'اعمل حساب' : 'دخول')}</button>
+    ${tab === 'up' ? '' : '<button type="button" class="st-btn st-btn-ghost st-btn-block" data-act="auth-forgot">نسيت كلمة السر؟</button>'}
     ${cloudState.error ? `<p class="st-error">${esc(cloudState.error)}</p>` : ''}
   </div>
   <p class="st-muted st-small">أول حساب يتعمل في المشروع بيبقى أدمن تلقائيًا، والباقي مشاهدين.</p>
@@ -2236,7 +2306,9 @@ ${it.cloudPath ? (it.blobId
                 touch(); render(); break;
             }
             case 'add-subject': openSubjectSheet(null); break;
-            case 'auth-tab': ui.authTab = t.dataset.tab === 'up' ? 'up' : 'in'; cloudState.error = ''; render(); break;
+            case 'auth-tab': ui.authTab = t.dataset.tab === 'up' ? 'up' : 'in'; ui.authMode = ui.authTab; cloudState.error = ''; render(); break;
+            case 'auth-forgot': ui.authMode = 'forgot'; cloudState.error = ''; cloudState.notice = ''; render(); break;
+            case 'auth-back': ui.authMode = ui.authTab; cloudState.error = ''; cloudState.notice = ''; render(); break;
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': void pullCloud(); break;
@@ -2422,6 +2494,16 @@ ${it.cloudPath ? (it.blobId
     /* ---------- boot ---------- */
     async function boot() {
         seedDoc = await loadSeedDoc();
+        /* a password-reset link comes back as #access_token=…&type=recovery;
+           take the tokens out of the hash before the router sees it */
+        try {
+            const raw = (location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, '');
+            if (/type=recovery/.test(raw) && /access_token=/.test(raw)) {
+                const p = new URLSearchParams(raw.replace(/&+/g, '&').replace(/^&|&$/g, ''));
+                pendingRecovery = { access: p.get('access_token'), refresh: p.get('refresh_token') };
+                try { history.replaceState(null, '', location.pathname + location.search + '#/account'); } catch (e) {}
+            }
+        } catch (e) {}
         try {
             await storage.init();
             const loaded = await storage.load();
@@ -2471,7 +2553,23 @@ ${it.cloudPath ? (it.blobId
         /* the cloud connects after the app is on screen, so a slow or missing
            server never keeps the app from opening */
         setTimeout(() => {
-            initCloud().then(() => { render(); if (ui.screen === 'settings') void paintUsage(); }).catch(() => {});
+            initCloud().then(async () => {
+                if (pendingRecovery && cloudState.client) {
+                    const rec = pendingRecovery; pendingRecovery = null;
+                    try {
+                        await cloudState.client.adoptSession(rec.access, rec.refresh);
+                        const sess = await cloudState.client.session();
+                        cloudState.user = sess ? sess.user : null;
+                        ui.authMode = 'reset';
+                    } catch (e) {
+                        ui.authMode = 'forgot';
+                        cloudState.error = e.message || 'اللينك مش صالح — اطلب لينك جديد';
+                    }
+                    go('#/account'); render();
+                    return;
+                }
+                render(); if (ui.screen === 'settings') void paintUsage();
+            }).catch(() => {});
         }, 40);
         if (ui.screen === 'subject') {
             const active = app.querySelector('.st-tab[aria-selected="true"]');
