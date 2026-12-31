@@ -178,12 +178,14 @@ export function createCloud(opts) {
             v: 1,
             subjects: (subjects.data || []).map(s => ({
                 id: s.id, name: s.name, icon: s.icon || 'book', color: s.color || '#0f766e',
+                vis: s.visibility === 'private' ? 'private' : 'public',
                 createdAt: Date.parse(s.created_at) || Date.now(),
             })),
             items: (items.data || []).map(it => {
                 const p = prog.get(it.id) || {};
                 return {
                     id: it.id, subjectId: it.subject_id, section: it.section, kind: it.kind,
+                    vis: it.visibility === 'private' ? 'private' : 'public',
                     title: it.title || '',
                     text: it.body || undefined, url: it.url || undefined,
                     cloudPath: it.file_path || undefined,
@@ -206,11 +208,23 @@ export function createCloud(opts) {
     }
 
     /* ---------- writes ---------- */
+    /* privacy columns are optional: they exist only after the SQL migration */
+    let hasVisibility = null;
+    async function detectVisibility() {
+        if (hasVisibility !== null) return hasVisibility;
+        try {
+            const res = await client.from('items').select('visibility').limit(1);
+            hasVisibility = !(res && res.error);
+        } catch (e) { hasVisibility = false; }
+        return hasVisibility;
+    }
     async function upsertSubject(s) {
-        unwrap(await client.from('subjects').upsert({
+        const row = {
             id: s.id, name: s.name, icon: s.icon || 'book', color: s.color || '#0f766e',
             created_at: iso(s.createdAt),
-        }), 'subject');
+        };
+        if (await detectVisibility()) row.visibility = s.vis === 'private' ? 'private' : 'public';
+        unwrap(await client.from('subjects').upsert(row), 'subject');
     }
     async function deleteSubject(id) {
         unwrap(await client.from('subjects').delete().eq('id', id), 'delete subject');
@@ -218,12 +232,13 @@ export function createCloud(opts) {
     async function upsertItem(it, exam) {
         const row = {
             id: it.id, subject_id: it.subjectId, section: it.section, kind: it.kind,
-            title: it.title || '', body: it.kind === 'text' ? (it.text || '') : null,
+            title: it.title || '', body: it.text || null,
             url: it.kind === 'link' ? (it.url || '') : null,
             file_path: it.cloudPath || null, file_name: it.name || null,
             file_size: it.size || null, mime: it.mime || null, file_kind: it.fileKind || null,
             created_at: iso(it.createdAt),
         };
+        if (await detectVisibility()) row.visibility = it.vis === 'private' ? 'private' : 'public';
         unwrap(await client.from('items').upsert(row), 'item');
         if (exam && exam.questions) {
             unwrap(await client.from('quizzes').upsert({ id: exam.id, item_id: it.id, title: exam.title || it.title || 'امتحان' }), 'quiz');
@@ -316,6 +331,7 @@ export function createCloud(opts) {
     return {
         client, url, key,
         session, signIn, signUp, signOut, resetPassword, adoptSession, exchangeCode, setNewPassword,
+        detectVisibility,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
         saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
