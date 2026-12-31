@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.12.1';
+export const APP_VERSION = '3.12.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -892,9 +892,46 @@ ${acts ? `<div class="st-section-head"><h3>السجل</h3></div><div class="st-l
 </div>`;
         const rows = list.length ? list.map(cardHTML).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'لما حد يبعتلك رسالة أو تحذير هتلاقيه هنا.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
         const sentRows = sentList.length ? sentList.map(cardHTML).join('') : '';
-        return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>${list.length ? `<span class="st-chip">${list.length}</span>` : ''}</div>
+        return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>
+  <span class="st-head-tools">${list.length ? `<span class="st-chip">${list.length}</span>` : ''}
+  ${(list.length || sentList.length) ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-clear">${icon('trash')} مسح الكل</button>` : ''}</span>
+</div>
 ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">${rows}</div>
 ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</h3><span class="st-chip">${sentList.length}</span></div><div class="st-notice-list is-sent">${sentRows}</div>` : ''}`;
+    }
+    function openClearAll() {
+        const admin = isAdmin();
+        openSheet(sheetHead('مسح كل الرسايل', admin ? 'هتتمسح لكل المستخدمين' : 'هتتمسح من عندك انت بس') + `
+<div class="st-sheet-body">
+  <p class="st-error">${admin
+      ? 'كل الرسايل هتتمسح من السيرفر لكل المستخدمين — مش هينفع ترجّعها. متأكد؟'
+      : 'كل رسايلك هتتشال من عندك. متأكد؟'}</p>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="clear-yes">امسح الكل</button>
+  <button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button>
+</div>`, {
+            onAction(act) {
+                if (act === 'close') { closeSheet(); return; }
+                if (act === 'clear-yes') { closeSheet(); clearAllNotices(); }
+            },
+        });
+    }
+    function clearAllNotices() {
+        if (isAdmin()) {
+            push(() => cloudState.client.clearAllNotices()
+                .then(() => { cloudState.notices = []; toast('كل الرسايل اتسمحت'); render(); })
+                .catch(e => { toast('مش قادر أمسح الرسايل: ' + (e.message || ''), 'error'); }));
+            return;
+        }
+        /* a viewer clears their own inbox on this device */
+        const ids = (cloudState.notices || []).map(n => n.id);
+        const d = dismissedIds();
+        ids.forEach(id => { if (d.indexOf(id) < 0) d.push(id); });
+        data.settings.dismissedNotices = d.slice(-300);
+        touch();
+        toast('الرسايل اتشالت من عندك');
+        render();
     }
     function sendNotice() {
         if (!cloudState.client || !isAdmin() || cloudState.noticeBusy) return;
@@ -3084,6 +3121,7 @@ ${it.cloudPath ? (it.blobId
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
             case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
             case 'notice-send': sendNotice(); break;
+            case 'notice-clear': openClearAll(); break;
             case 'notif-on': void askNotifications(); break;
             case 'notif-mute': toggleMute(); break;
             case 'view-mode': setViewMode(t.dataset.mode); break;
