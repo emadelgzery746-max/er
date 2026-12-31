@@ -11,12 +11,12 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.10.6';
+export const APP_VERSION = '3.10.7';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
     { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers', desc: 'كل ملفات الـ PDF' },
-    { id: 'basma',     name: 'البصمجة',     short: 'البصمجة', icon: 'key', desc: 'شرح إزاي تحل وتبصمج المادة زي الكي ووردس' },
+    { id: 'basma',     name: 'البصمجة',     short: 'البصمجة', icon: 'key', desc: '' },
     { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard', desc: '' },
 ];
 const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
@@ -1621,7 +1621,7 @@ ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   </button>
   <button class="st-choice-card" data-act="sum-view" data-view="basma">
     <span class="st-choice-ico">${icon('key')}</span>
-    <span class="st-choice-body"><strong>مفتاح البصمة</strong><small>شرح إزاي تحل وتبصمج المادة زي الكي ووردس · ${sumBasma.length}</small></span>
+    <span class="st-choice-body"><strong>مفتاح البصمة</strong><small>ملفات مفتاح البصمة · ${sumBasma.length}</small></span>
     <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
   </button>
 </div>` : ''}
