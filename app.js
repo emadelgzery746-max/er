@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.12.2';
+export const APP_VERSION = '3.13.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -299,6 +299,7 @@ export function createStudyApp(options) {
         items: [],
         exams: [],
         attempts: [],
+        examRuns: {},
         cloudAuth: {},
         settings: { theme: 'light', welcomed: false, cloud: Object.assign({ enabled: true }, DEFAULT_CLOUD) },
         createdAt: nowTs(),
@@ -1421,8 +1422,12 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             if (!ui.examRun || ui.examRun.itemId !== parts[1]) {
                 const it = itemById(parts[1]);
                 const ex = it ? examOfItem(it) : null;
-                ui.examRun = ex ? { itemId: parts[1], examId: ex.id, index: 0, answers: {}, submitted: false, result: null } : null;
+                const resumed = ex ? resumeExam(parts[1]) : null;
+                ui.examRun = ex ? (resumed || { itemId: parts[1], examId: ex.id, index: 0, answers: {}, submitted: false, result: null }) : null;
                 if (!ui.examRun) ui.screen = 'library';
+                else if (resumed && Object.keys(resumed.answers).length) {
+                    setTimeout(() => toast('رجعت لنفس السؤال، وإجاباتك اللي كتبتها محفوظة'), 400);
+                }
             }
         }
         else if (head === 'stats') { ui.screen = 'stats'; }
@@ -2722,11 +2727,39 @@ ${it.cloudPath ? (it.blobId
     }
 
     /* ---------- exam runner ---------- */
+    /* the exam in progress is written to the device on every answer and move,
+       so closing the app or losing the network never loses answers */
+    function saveExamRun() {
+        const run = ui.examRun;
+        if (!run || run.submitted) return;
+        data.examRuns = data.examRuns || {};
+        data.examRuns[run.itemId] = {
+            examId: run.examId, index: run.index,
+            answers: Object.assign({}, run.answers),
+            at: nowTs(),
+        };
+        touch();
+    }
+    function clearExamRun(itemId) {
+        if (!data.examRuns || !data.examRuns[itemId]) return;
+        delete data.examRuns[itemId];
+        touch();
+    }
+    function resumeExam(itemId) {
+        const saved = (data.examRuns || {})[itemId];
+        const it = itemById(itemId);
+        const ex = it ? examOfItem(it) : null;
+        if (!saved || !ex) return null;
+        const index = Math.min(Math.max(0, Number(saved.index) || 0), Math.max(0, ex.questions.length - 1));
+        return { itemId, examId: ex.id, index, answers: Object.assign({}, saved.answers || {}), submitted: false, result: null };
+    }
     function startExam(itemId) {
         const it = itemById(itemId); if (!it) return;
         const ex = examOfItem(it);
         if (!ex || !ex.questions.length) { toast('الامتحان مفيهوش أسئلة لسه', 'error'); return; }
+        clearExamRun(itemId);
         ui.examRun = { itemId, examId: ex.id, index: 0, answers: {}, submitted: false, result: null };
+        saveExamRun();
         closeSheet();
         go('#/exam/' + itemId);
         render();
@@ -2748,39 +2781,21 @@ ${it.cloudPath ? (it.blobId
         let answerUI = '';
         if (q.type === 'mcq') {
             answerUI = '<div class="st-answers">' + q.options.map((o, oi) => {
-                let cls = 'st-answer';
-                if (val === oi) cls += ' is-picked';
-                if (answered) {
-                    if (oi === rightIndex) cls += ' is-correct';
-                    else if (val === oi) cls += ' is-wrong';
-                    else cls += ' is-dim';
-                }
-                return `<button class="${cls}" data-act="answer" data-value="${oi}" ${answered ? 'disabled' : ''}>
+                const cls = 'st-answer' + (val === oi ? ' is-picked' : '');
+                return `<button class="${cls}" data-act="answer" data-value="${oi}" aria-pressed="${val === oi}">
   <span class="st-answer-letter">${oi + 1}</span><span>${esc(o)}</span>
-  ${answered && oi === rightIndex ? icon('check') : ''}${answered && val === oi && oi !== rightIndex ? icon('x') : ''}
+  ${val === oi ? icon('check') : ''}
 </button>`;
             }).join('') + '</div>';
         } else {
             const mk = (v, label, ico) => {
-                let cls = 'st-answer st-answer-tf';
-                if (val === v) cls += ' is-picked';
-                if (answered) {
-                    if (v === rightIndex) cls += ' is-correct';
-                    else if (val === v) cls += ' is-wrong';
-                    else cls += ' is-dim';
-                }
-                return `<button class="${cls}" data-act="answer" data-value="${v}" ${answered ? 'disabled' : ''}>${icon(ico)} ${label}</button>`;
+                const cls = 'st-answer st-answer-tf' + (val === v ? ' is-picked' : '');
+                return `<button class="${cls}" data-act="answer" data-value="${v}" aria-pressed="${val === v}">${icon(ico)} ${label}</button>`;
             };
             answerUI = '<div class="st-answers st-answers-tf">' + mk('true', 'صح', 'check') + mk('false', 'غلط', 'x') + '</div>';
         }
-        const ok = answered && (q.type === 'tf' ? val === rightIndex : val === rightIndex);
-        const rightText = q.type === 'tf' ? (rightIndex === true ? 'صح' : 'غلط') : (q.options[rightIndex] || '');
-        const feedback = answered ? `
-<div class="st-feedback ${ok ? 'is-ok' : 'is-no'}">
-  <div class="st-feedback-head">${ok ? icon('check') : icon('x')}<b>${ok ? 'إجابة صح' : 'إجابة غلط'}</b></div>
-  ${ok ? '' : `<p class="st-feedback-right">الصح: <b>${esc(rightText)}</b></p>`}
-  ${q.explain ? `<p class="st-feedback-explain">${esc(q.explain)}</p>` : ''}
-</div>` : '';
+        /* nothing is revealed while solving: the result comes after تسليم */
+        const feedback = '';
         return `
 <div class="st-exam-bar">
   <button class="st-icon-btn" data-act="exam-exit" aria-label="خروج">${icon('x')}</button>
@@ -2794,13 +2809,16 @@ ${it.cloudPath ? (it.blobId
   ${answerUI}
   ${feedback}
 </div>
+<div class="st-jump">
+  ${ex.questions.map((qq, qi) => `<button class="st-jump-dot${qi === run.index ? ' is-here' : ''}${run.answers[qq.id] !== undefined ? ' is-answered' : ''}" data-act="exam-jump" data-value="${qi}" aria-label="سؤال ${qi + 1}">${qi + 1}</button>`).join('')}
+</div>
 <div class="st-exam-nav">
-  ${answered
-                ? (isLast
-                    ? `<button class="st-btn st-btn-primary st-btn-block" data-act="exam-submit">عرض النتيجة ${icon('chart')}</button>`
-                    : `<button class="st-btn st-btn-primary st-btn-block" data-act="exam-next">السؤال التالي ${icon('back', 'st-ico-flip')}</button>`)
-                : `<p class="st-hint-inline">اختار إجابة عشان تعرف صح ولا غلط على طول</p>`}
-</div>`;
+  ${run.index > 0 ? `<button class="st-btn st-btn-ghost" data-act="exam-prev">${icon('back')} السابق</button>` : ''}
+  ${isLast
+                ? `<button class="st-btn st-btn-primary" data-act="exam-submit">تسليم وعرض النتيجة ${icon('chart')}</button>`
+                : `<button class="st-btn st-btn-primary" data-act="exam-next">التالي ${icon('back', 'st-ico-flip')}</button>`}
+</div>
+<p class="st-hint-inline">تقدر تغيّر إجابتك وتتنقل بين الأسئلة زي ما تحب، والنتيجة بتظهر بس بعد التسليم.</p>`;
     }
     function resultHTML(it, ex, run) {
         const r = run.result;
@@ -2850,6 +2868,7 @@ ${it.cloudPath ? (it.blobId
         run.submitted = true;
         run.result = { correct, total: ex.questions.length, percent, graded };
         recordScore(it.id, percent, correct, ex.questions.length);
+        clearExamRun(it.id);
         render();
     }
 
@@ -3188,15 +3207,16 @@ ${it.cloudPath ? (it.blobId
                 break;
             }
             case 'exam-again': startExam(ui.examRun ? ui.examRun.itemId : null); break;
-            case 'exam-prev': if (ui.examRun && ui.examRun.index > 0) { ui.examRun.index--; render(); } break;
-            case 'exam-next': if (ui.examRun) { ui.examRun.index++; render(); } break;
-            case 'exam-jump': if (ui.examRun) { ui.examRun.index = Number(t.dataset.value); render(); } break;
+            case 'exam-prev': if (ui.examRun && ui.examRun.index > 0) { ui.examRun.index--; saveExamRun(); render(); } break;
+            case 'exam-next': if (ui.examRun) { ui.examRun.index++; saveExamRun(); render(); } break;
+            case 'exam-jump': if (ui.examRun) { ui.examRun.index = Number(t.dataset.value); saveExamRun(); render(); } break;
             case 'exam-submit': submitExam(); break;
             case 'answer': {
                 const cur = currentExam(); if (!cur || !ui.examRun) break;
                 const q = cur.ex.questions[ui.examRun.index];
                 const raw = t.dataset.value;
                 ui.examRun.answers[q.id] = q.type === 'tf' ? raw === 'true' : Number(raw);
+                saveExamRun();
                 render();
                 break;
             }
@@ -3442,6 +3462,7 @@ ${it.cloudPath ? (it.blobId
                 data.items = Array.isArray(loaded.items) ? loaded.items : [];
                 data.exams = Array.isArray(loaded.exams) ? loaded.exams : [];
                 data.attempts = Array.isArray(loaded.attempts) ? loaded.attempts : [];
+                data.examRuns = loaded.examRuns && typeof loaded.examRuns === 'object' ? loaded.examRuns : {};
                 data.cloudAuth = loaded.cloudAuth && typeof loaded.cloudAuth === 'object' ? loaded.cloudAuth : {};
                 data.settings = Object.assign({ theme: 'light', welcomed: false, viewMode: 'admin' }, loaded.settings || {});
                 data.createdAt = loaded.createdAt || nowTs();
