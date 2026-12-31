@@ -45,6 +45,23 @@ function iso(ts) {
     try { return new Date(ts || Date.now()).toISOString(); } catch (e) { return new Date().toISOString(); }
 }
 
+const HAS_LOCKS = (() => { try { return !!(typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request); } catch (e) { return false; } })();
+let authChain = Promise.resolve();
+function authQueue(name, fn) {
+    const run = authChain.then(() => fn());
+    authChain = run.then(() => {}, () => {});
+    return run;
+}
+function authLock(name, acquireTimeout, fn) {
+    if (HAS_LOCKS) {
+        try {
+            return Promise.resolve(navigator.locks.request(name, { mode: 'exclusive' }, () => fn()))
+                .catch(() => authQueue(name, fn));
+        } catch (e) { /* denied: queue in-page */ }
+    }
+    return authQueue(name, fn);
+}
+
 export function createCloud(opts) {
     const url = String(opts.url || '').replace(/\/+$/, '');
     const key = String(opts.key || '');
@@ -55,9 +72,10 @@ export function createCloud(opts) {
             autoRefreshToken: true,
             detectSessionInUrl: false,
             storageKey: 'er.auth.v1',
-            /* the hosted viewer runs the page in a sandboxed frame where the
-               Locks API is denied, so auth uses a plain pass-through lock */
-            lock: (name, acquireTimeout, fn) => fn(),
+            /* real cross-tab lock when the browser has the Locks API (it keeps
+               two refreshes from burning the same rotating refresh token); the
+               hosted viewer denies Locks, so fall back to an in-page queue */
+            lock: authLock,
             ...(storage ? { storage } : {}),
         },
     });
@@ -70,11 +88,32 @@ export function createCloud(opts) {
     }
 
     /* ---------- auth ---------- */
+    /* the last auth failure, so the app can tell a dead network from a session
+       the server really revoked (only the second one may ask for a sign-in) */
+    let lastAuthError = null;
     async function session() {
-        const res = await client.auth.getSession();
-        const s = res && res.data ? res.data.session : null;
-        me = s && s.user ? s.user : null;
-        return s;
+        lastAuthError = null;
+        try {
+            const res = await client.auth.getSession();
+            if (res && res.error) lastAuthError = res.error;
+            const s = res && res.data ? res.data.session : null;
+            me = s && s.user ? s.user : null;
+            return s;
+        } catch (e) {
+            lastAuthError = e;
+            me = null;
+            return null;
+        }
+    }
+    function authError() {
+        if (!lastAuthError) return null;
+        const e = lastAuthError;
+        return {
+            message: String((e && e.message) || ''),
+            code: String((e && (e.code || e.error_code)) || ''),
+            name: String((e && e.name) || ''),
+            status: Number((e && e.status) || 0) || 0,
+        };
     }
     async function signUp({ email, password, name }) {
         const res = await client.auth.signUp({
@@ -330,7 +369,7 @@ export function createCloud(opts) {
 
     return {
         client, url, key,
-        session, signIn, signUp, signOut, resetPassword, adoptSession, exchangeCode, setNewPassword,
+        session, authError, signIn, signUp, signOut, resetPassword, adoptSession, exchangeCode, setNewPassword,
         detectVisibility,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
