@@ -24,7 +24,9 @@ self.addEventListener('fetch', e => {
     return;
   }
   e.respondWith(caches.match(req).then(hit => {
-    const net = fetch(req).then(res => {
+    /* revalidate with the server so a new build is picked up, and fall back
+       to the stored copy when offline */
+    const net = fetch(req, { cache: 'no-cache' }).then(res => {
       if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
       return res;
     }).catch(() => hit);
