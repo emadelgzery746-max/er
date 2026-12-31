@@ -1,4 +1,4 @@
-const CACHE = 'er-study-v12';
+const CACHE = 'er-study-v13';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './seed.js', './supabase.js', './vendor/supabase.js',
   './manifest.json', './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './icons/icon-192.png', './icons/icon-512.png'];
@@ -14,6 +14,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   if (new URL(req.url).origin !== location.origin) return;
+  if (/version\.json$/.test(new URL(req.url).pathname)) return; /* always live */
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then(res => {
       const copy = res.clone();
@@ -30,3 +31,6 @@ self.addEventListener('fetch', e => {
     return hit || net;
   }));
 });
+
+/* the page can ask the waiting worker to take over at once */
+self.addEventListener('message', e => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });
