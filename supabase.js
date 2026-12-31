@@ -307,7 +307,7 @@ export function createCloud(opts) {
     /* ---------- notices: content alerts + admin messages ---------- */
     async function loadNotices(limit) {
         const res = await client.from('notices')
-            .select('id,kind,title,body,subject_id,item_id,created_at')
+            .select('id,kind,title,body,subject_id,item_id,created_at,created_by')
             .order('created_at', { ascending: false })
             .limit(limit || 200);
         if (res.error) return [];
@@ -315,6 +315,7 @@ export function createCloud(opts) {
             id: n.id, kind: n.kind || 'broadcast', title: n.title || '', body: n.body || '',
             subjectId: n.subject_id || null, itemId: n.item_id || null,
             at: Date.parse(n.created_at) || 0,
+            createdBy: n.created_by || null,
         }));
     }
     async function loadNoticeReads() {
