@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.9.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
