@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.4';
+export const APP_VERSION = '3.14.5';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2423,6 +2423,10 @@ ${it.cloudPath ? (it.blobId
                 const page = await pdf.getPage(n);
                 const base = page.getViewport({ scale: 1 });
                 const vp = page.getViewport({ scale: (width / base.width) * zoom });
+                const lab = document.createElement('div');
+                lab.className = 'st-pdf-label';
+                lab.textContent = 'صفحة ' + n + ' / ' + total;
+                wrap.appendChild(lab);
                 const canvas = document.createElement('canvas');
                 canvas.className = 'st-pdf-page';
                 canvas.width = Math.floor(vp.width);
