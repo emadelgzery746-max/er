@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.9.1';
+export const APP_VERSION = '3.9.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -125,6 +125,8 @@ const ICONS = {
     install: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
     cloud: '<path d="M17.5 19a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 11.3 3.4 3.4 0 0 0 7 19z"/>',
     bell: '<path d="M18 15.5V11a6 6 0 1 0-12 0v4.5L4.5 18h15z"/><path d="M10 21h4"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 2 2-2 2-2-2-2 2"/>',
+    eye: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
     send: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/>',
     user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
 };
@@ -1322,6 +1324,7 @@ ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">$
         else if (head === 'stats') { ui.screen = 'stats'; }
         else if (head === 'account') { ui.screen = 'account'; }
         else if (head === 'users') { ui.screen = isAdmin() ? 'users' : 'library'; if (isAdmin()) setTimeout(() => { void refreshUsers(); }, 200); }
+        else if (head === 'settings' && roleAdmin()) { setTimeout(() => { void refreshUsers(); void refreshNotices(true); }, 200); }
         else if (head === 'notices') { ui.screen = 'notices'; setTimeout(() => { markAllRead(); render(); }, 400); }
         else { ui.screen = 'library'; }
         render();
@@ -1712,6 +1715,7 @@ ${res.items.length ? `<div class="st-section-head"><h3>عناصر <span class="s
         return `
 <div class="st-section-head"><h3>الحساب والسيرفر</h3></div>
 ${accountPanelHTML()}
+${roleAdmin() ? adminSettingsHTML() : ''}
 <div class="st-section-head"><h3>المظهر</h3></div>
 <div class="st-panel">
   <div class="st-row-between">
@@ -1748,19 +1752,40 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
     <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
-  ${roleAdmin() ? `<div class="st-viewmode">
-    <span>${icon('user')} وضع العرض</span>
-    <div class="st-segment" role="tablist">
-      <button class="st-seg" data-act="view-mode" data-mode="admin" aria-selected="${!studentView()}">أدمن</button>
-      <button class="st-seg" data-act="view-mode" data-mode="student" aria-selected="${studentView()}">طالب</button>
-    </div>
-  </div>` : ''}
-  ${isAdmin() ? `<button class="st-btn st-btn-soft" data-act="nav" data-screen="users">${icon('user')} المستخدمين</button>` : ''}
   <button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>
   <button class="st-btn st-btn-soft" data-act="notif-on">${icon('bell')} تشغيل الإشعارات</button>
   <button class="st-btn st-btn-soft" data-act="notif-mute">${icon('bell')} ${notifMuted() ? 'رجّع الإشعارات' : 'اكتم الإشعارات'}</button>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
   <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>` : ''}
+</div>`;
+    }
+    /* every admin tool in one place, nothing of it reaches a viewer */
+    function adminSettingsHTML() {
+        const users = cloudState.users || cloudState.profiles || [];
+        const removed = users.filter(u => u.status === 'removed').length;
+        const privateCount = (data.items || []).filter(i => isPrivate(i)).length + (data.subjects || []).filter(x => isPrivate(x)).length;
+        return `
+<div class="st-section-head"><h3>${icon('key')} إعدادات الأدمن</h3></div>
+<div class="st-admin-grid">
+  <button class="st-admin-tile" data-act="nav" data-screen="users">
+    <b>${icon('user')} المستخدمين</b>
+    <span>${users.length} مسجل · ${removed} متشال</span>
+  </button>
+  <button class="st-admin-tile" data-act="nav" data-screen="notices">
+    <b>${icon('bell')} الرسايل والإشعارات</b>
+    <span>${(cloudState.notices || []).length} رسالة · ${unreadCount()} جديد</span>
+  </button>
+  <button class="st-admin-tile" data-act="nav" data-screen="library">
+    <b>${icon('folder')} المحتوى</b>
+    <span>${(data.subjects || []).length} مادة · ${(data.items || []).length} عنصر · ${privateCount} خاص</span>
+  </button>
+  <div class="st-admin-tile is-static">
+    <b>${icon('eye')} وضع العرض</b>
+    <div class="st-segment" role="tablist">
+      <button class="st-seg" data-act="view-mode" data-mode="admin" aria-selected="${!studentView()}">أدمن</button>
+      <button class="st-seg" data-act="view-mode" data-mode="student" aria-selected="${studentView()}">طالب</button>
+    </div>
+  </div>
 </div>`;
     }
     function emptyArt() {
