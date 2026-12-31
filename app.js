@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.13';
+export const APP_VERSION = '3.14.14';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -3392,9 +3392,9 @@ ${it.cloudPath ? (it.blobId
             case 'exam-exit': {
                 const cur = currentExam();
                 ui.examRun = null;
-                /* ارجع لنفس قائمة الامتحانات مش لشاشة الاختيار */
-                if (cur) ui.qView = cur.it.section === 'homework' ? 'bank' : (examPartId(cur.it) ? 'part' : 'full');
                 go(cur ? '#/subject/' + cur.it.subjectId + '/questions' : '#/library');
+                /* ارجع لنفس قائمة الامتحانات مش لشاشة الاختيار (go بيفضي الاختيار) */
+                if (cur) { ui.qView = cur.it.section === 'homework' ? 'bank' : (examPartId(cur.it) ? 'part' : 'full'); render(); }
                 break;
             }
             case 'exam-again': startExam(ui.examRun ? ui.examRun.itemId : null); break;
