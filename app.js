@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.19';
+export const APP_VERSION = '3.14.20';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1519,6 +1519,15 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         if (!mount.querySelector('.st-app')) mount.innerHTML = shellHTML();
     }
     function render() {
+        /* لو المستخدم بيكتب في شاشة الدخول، متعيدش رسمها في النص —
+           إعادة الرسم بتفضّي خانة كلمة السر وانت بتكتب */
+        try {
+            const ae = document.activeElement;
+            if (ae && mount.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && String(ae.id || '').indexOf('au-') === 0) {
+                ui.pendingRender = true;
+                return;
+            }
+        } catch (e) {}
         if (gateOn()) { paintGate(); return; }
         ensureShell();
         const app = mount.querySelector('.st-app');
@@ -3431,12 +3440,22 @@ ${it.cloudPath ? (it.blobId
             if (el.id === 'au-name') ui.authDraft.name = el.value;
             else ui.authDraft.email = el.value;
         }
+        if (el && String(el.id || '').indexOf('au-') === 0) {
+            /* first char: nothing else to do here */
+        }
         if (el && el.id === 'st-q') {
             ui.query = el.value;
             const host = mount.querySelector('#st-results');
             if (host) host.innerHTML = searchResultsHTML();
             const clear = mount.querySelector('.st-clear');
             if (clear) clear.style.display = ui.query ? '' : 'none';
+        }
+    }
+    function onFocusOut(e) {
+        const el = e.target;
+        if (el && String(el.id || '').indexOf('au-') === 0 && ui.pendingRender) {
+            ui.pendingRender = false;
+            setTimeout(() => { if (!document.activeElement || String(document.activeElement.id || '').indexOf('au-') !== 0) render(); }, 60);
         }
     }
     function onKey(e) {
@@ -3749,6 +3768,7 @@ ${it.cloudPath ? (it.blobId
         mount.addEventListener('pointercancel', endSwipe);
         mount.addEventListener('click', onClick);
         mount.addEventListener('input', onInput);
+        mount.addEventListener('focusout', onFocusOut);
         mount.addEventListener('keydown', onKey);
         window.addEventListener('hashchange', onHash);
         window.addEventListener('popstate', () => {
