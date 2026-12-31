@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.7.0';
+export const APP_VERSION = '2.8.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -1020,7 +1020,7 @@ export function createStudyApp(options) {
         const p = subjectProgress(s.id);
         const list = itemsOf(s.id, ui.tab);
         const section = SECTION[ui.tab];
-        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : 'إضافة عنصر');
+        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : (ui.tab === 'summaries' ? 'إضافة PDF' : 'إضافة عنصر'));
         return `
 <div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
@@ -1047,7 +1047,7 @@ export function createStudyApp(options) {
         const sec = SECTION[tab];
         const hints = {
             lectures: 'ضيف محاضرة PDF أو صورة أو فيديو، أو لينك محاضرة أونلاين.',
-            summaries: 'الملخصات والملازم — ملف أو نص جاهز للمراجعة.',
+            summaries: 'الملخصات PDF بس — ارفع أي عدد من ملفات PDF، وكل ملف بيظهر باسمه ويتفتح من جوه التطبيق.',
             basma: 'مفتاح البصمجة: ارفع فيديوهات البصمة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
             exams: 'ضيف امتحان تفاعلي جديد، أو ارفع امتحان جاهز بصيغة JSON.',
             homework: 'الواجب هنا امتحان تفاعلي كمان: سؤال ورا سؤال مع تصحيح فوري.',
@@ -1363,7 +1363,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
   <strong>اختار ملفات من جهازك</strong>
   <span>PDF · صور · فيديو · أي ملف — بيتخزن على جهازك ومش بيترفع لأي سيرفر</span>
 </div>
-<input type="file" id="add-files" multiple hidden>`;
+<input type="file" id="add-files" multiple ${section === 'summaries' ? 'accept=".pdf,application/pdf"' : ''} hidden>`;
             } else if (kind === 'text') {
                 body.innerHTML = `
 <label class="st-label" for="add-title">العنوان (اختياري)</label>
@@ -1401,8 +1401,15 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
         paintBody(panel);
     }
     async function handleFiles(fileList, section) {
-        const files = Array.from(fileList || []);
+        let files = Array.from(fileList || []);
         if (!files.length) return;
+        /* الملخصات PDF بس */
+        if (section === 'summaries') {
+            const pdfs = files.filter(f => /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf');
+            if (pdfs.length !== files.length) toast('قسم الملخصات بياخد ملفات PDF بس', 'error');
+            files = pdfs;
+            if (!files.length) { render(); return; }
+        }
         const subjectId = ui.subjectId;
         let added = 0;
         for (const f of files) {
