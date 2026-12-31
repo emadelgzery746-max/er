@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.2';
+export const APP_VERSION = '3.8.3';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1524,7 +1524,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
     <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
-  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>` : ''}
+  <button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
   <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>` : ''}
 </div>`;
@@ -2736,7 +2736,7 @@ ${it.cloudPath ? (it.blobId
             case 'sum-view-back': ui.sumView = ''; render(); break;
             case 'q-view-back': ui.qView = ''; render(); break;
             case 'update-now': void applyUpdate(); break;
-            case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
+            case 'check-update': void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id); break;
             case 'subject-menu': if (!canManage()) { toast('تعديل المواد للأدمن بس', 'error'); break; } openSubjectMenu(id); break;
             case 'back': go(ui.tab ? '#/subject/' + ui.subjectId : '#/library'); break;
