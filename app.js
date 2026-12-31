@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.9.3';
+export const APP_VERSION = '3.9.4';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -614,9 +614,12 @@ export function createStudyApp(options) {
     function canManage() { return !cloudState.user || isAdmin(); }
 
     /* ---------- notices ---------- */
+    function myUserId() { return (cloudState.user && cloudState.user.id) || ''; }
+    /* what the admin sends or adds is not news to him */
+    function isMine(n) { return !!(n && n.createdBy && n.createdBy === myUserId()); }
     function unreadCount() {
         const read = cloudState.readIds || [];
-        return (cloudState.notices || []).filter(n => read.indexOf(n.id) < 0).length;
+        return (cloudState.notices || []).filter(n => !isMine(n) && read.indexOf(n.id) < 0).length;
     }
     async function refreshNotices(silent) {
         if (!cloudState.client || !cloudState.user) { cloudState.notices = []; cloudState.readIds = []; return; }
@@ -625,7 +628,7 @@ export function createStudyApp(options) {
             const reads = await withTimeout(cloudState.client.loadNoticeReads(), 15000, 'reads');
             const before = unreadCount();
             const known = new Set((cloudState.notices || []).map(n => n.id));
-            const fresh = (Array.isArray(list) ? list : []).filter(n => !known.has(n.id) && (reads || []).indexOf(n.id) < 0);
+            const fresh = (Array.isArray(list) ? list : []).filter(n => !known.has(n.id) && (reads || []).indexOf(n.id) < 0 && !isMine(n));
             cloudState.notices = Array.isArray(list) ? list : [];
             cloudState.readIds = Array.isArray(reads) ? reads : [];
             cloudState.noticesAt = nowTs();
@@ -837,7 +840,9 @@ ${acts ? `<div class="st-section-head"><h3>السجل</h3></div><div class="st-l
     }
     function noticesHTML() {
         const gone = dismissedIds();
-        const list = (cloudState.notices || []).filter(n => gone.indexOf(n.id) < 0);
+        const allNotices = (cloudState.notices || []).filter(n => gone.indexOf(n.id) < 0);
+        const sentList = allNotices.filter(n => isMine(n));
+        const list = allNotices.filter(n => !isMine(n));
         const admin = isAdmin();
         const compose = admin ? `
 <div class="st-panel st-compose">
@@ -863,8 +868,8 @@ ${acts ? `<div class="st-section-head"><h3>السجل</h3></div><div class="st-l
   <span>${icon('bell')} إشعارات الموبايل ${notifMuted() ? '<b class="st-mute-off">مكتومة</b>' : '<b class="st-mute-on">شغالة</b>'}</span>
   <button class="st-switch" data-act="notif-mute" aria-pressed="${notifMuted()}" aria-label="كتم الإشعارات"><i></i></button>
 </div>`;
-        const rows = list.length ? list.map(n => `
-<div class="st-notice${(cloudState.readIds || []).indexOf(n.id) < 0 ? ' is-new' : ''}" data-id="${esc(n.id)}">
+        const cardHTML = n => `
+<div class="st-notice${!isMine(n) && (cloudState.readIds || []).indexOf(n.id) < 0 ? ' is-new' : ''}" data-id="${esc(n.id)}">
   <div class="st-notice-head">
     <span class="st-notice-kind${n.kind === 'content' ? ' is-content' : ''}">${n.kind === 'content' ? 'محتوى جديد' : 'رسالة'}</span>
     <span class="st-notice-when">${esc(noticeWhen(n.at))}</span>
@@ -873,9 +878,12 @@ ${acts ? `<div class="st-section-head"><h3>السجل</h3></div><div class="st-l
   ${n.body ? `<p class="st-notice-body">${esc(n.body)}</p>` : ''}
   <button class="st-notice-x" data-act="notice-hide" data-id="${esc(n.id)}" aria-label="شيل الإشعار">×</button>
   ${admin ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-del" data-id="${esc(n.id)}">مسح للكل</button>` : ''}
-</div>`).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'ابعت أول رسالة من الفوق وهتظهر هنا وعند كل الطلاب.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
+</div>`;
+        const rows = list.length ? list.map(cardHTML).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'لما حد يبعتلك رسالة أو تحذير هتلاقيه هنا.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
+        const sentRows = sentList.length ? sentList.map(cardHTML).join('') : '';
         return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>${list.length ? `<span class="st-chip">${list.length}</span>` : ''}</div>
-${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">${rows}</div>`;
+${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">${rows}</div>
+${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</h3><span class="st-chip">${sentList.length}</span></div><div class="st-notice-list is-sent">${sentRows}</div>` : ''}`;
     }
     function sendNotice() {
         if (!cloudState.client || !isAdmin() || cloudState.noticeBusy) return;
