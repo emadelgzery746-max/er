@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.11';
+export const APP_VERSION = '3.14.12';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1053,6 +1053,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
                 cloudState.welcomed = true;
                 void cloudState.client.sendWelcome().then(() => refreshNotices(true)).catch(() => {});
             }
+            linkLocalCopies();
             cloudState.error = '';
             cloudState.syncedAt = nowTs();
             touch();
@@ -2291,7 +2292,7 @@ ${it.cloudPath ? (it.blobId
                 if (act === 'save-local') { void saveLocalCopy(it); return; }
                 if (act === 'drop-local') {
                     const bid = it.blobId;
-                    if (bid) { storage.delBlob(bid).catch(() => {}); delete it.blobId; delete it.localCopyAt; touch(); }
+                    if (bid) { storage.delBlob(bid).catch(() => {}); delete it.blobId; delete it.localCopyAt; if (data.localCopies) delete data.localCopies[it.id]; touch(); }
                     closeSheet(); render(); toast('النسخة المحفوظة اتشالت — الملف هيفتح بالنت بس');
                     return;
                 }
@@ -2578,6 +2579,15 @@ ${it.cloudPath ? (it.blobId
         });
     }
     /* pulls a cloud file onto this device so it plays with no connection */
+    /* خرائط النسخ المحفوظة على الجهاز: بتفضل موجودة حتى بعد مزامنة السيرفر */
+    function linkLocalCopies() {
+        if (!data.localCopies || typeof data.localCopies !== 'object') data.localCopies = {};
+        (data.items || []).forEach(it => {
+            const bid = data.localCopies[it.id];
+            if (bid && !it.blobId) { it.blobId = bid; }
+            else if (it.blobId && !data.localCopies[it.id]) { data.localCopies[it.id] = it.blobId; }
+        });
+    }
     async function saveLocalCopy(it) {
         if (!it || it.blobId) return;
         if (storage.kind === 'hosted') { toast('ثبّت التطبيق الأول عشان الملف يتحفظ على جهازك', 'error'); return; }
@@ -2606,6 +2616,8 @@ ${it.cloudPath ? (it.blobId
             await storage.putBlob(blobId, blob);
             it.blobId = blobId;
             it.localCopyAt = nowTs();
+            if (!data.localCopies || typeof data.localCopies !== 'object') data.localCopies = {};
+            data.localCopies[it.id] = blobId;
             entry.total = blob.size || entry.total;
             entry.loaded = entry.total;
             entry.percent = 100;
@@ -3642,6 +3654,7 @@ ${it.cloudPath ? (it.blobId
                 data.cloudAuth = loaded.cloudAuth && typeof loaded.cloudAuth === 'object' ? loaded.cloudAuth : {};
                 data.settings = Object.assign({ theme: 'dark', welcomed: false, viewMode: 'admin' }, loaded.settings || {});
                 data.createdAt = loaded.createdAt || nowTs();
+                data.localCopies = loaded.localCopies && typeof loaded.localCopies === 'object' ? loaded.localCopies : {};
             } else if (mode === 'standalone' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
                 data.settings.theme = 'dark';
             }
@@ -3656,6 +3669,7 @@ ${it.cloudPath ? (it.blobId
             if (u) { cloudState.user = u; cloudState.restoreTried = false; }
         }
 
+        try { linkLocalCopies(); } catch (e) {}
         rememberTheme();
         hydrateSeededExams();
         ui.hasSeed = !!(seedDoc && Array.isArray(seedDoc.subjects) && seedDoc.subjects.length);
