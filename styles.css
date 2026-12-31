@@ -782,9 +782,11 @@ body {
 
 /* notifications */
 .st-bell { position: relative; }
-.st-bell-dot { position: absolute; top: -3px; inset-inline-end: -3px; min-width: 16px; height: 16px; padding: 0 4px;
-  border-radius: 999px; background: var(--st-danger, #dc2626); color: #fff; font-size: 10px; font-weight: 800;
-  display: inline-flex; align-items: center; justify-content: center; }
+.st-bell-dot { position: absolute; top: -5px; inset-inline-end: -5px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 800; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--st-surface, #fff);
+  letter-spacing: 0; }
+[data-theme="dark"] .st-bell-dot { box-shadow: 0 0 0 2px var(--st-surface, #111); }
 .st-compose h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 15px; }
 .st-textarea { resize: vertical; min-height: 76px; font: inherit; }
 .st-notice-list { display: grid; gap: 10px; margin-top: 12px; }
