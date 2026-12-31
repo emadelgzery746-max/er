@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.9.0';
+export const APP_VERSION = '3.9.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -593,7 +593,20 @@ export function createStudyApp(options) {
         if (!cloudState.client || !cloudState.user) return;
         Promise.resolve().then(fn).catch(cloudFail);
     }
-    function isAdmin() { return cloudState.role === 'admin'; }
+    /* the real role (decides what the server lets him do) */
+    function roleAdmin() { return cloudState.role === 'admin'; }
+    /* what the screen shows: an admin can preview the student view */
+    function studentView() { return !!(data.settings && data.settings.viewMode === 'student'); }
+    function isAdmin() { return roleAdmin() && !studentView(); }
+    function setViewMode(m) {
+        const next = m === 'student' ? 'student' : 'admin';
+        data.settings.viewMode = next;
+        if (next === 'student') { cloudState.users = null; cloudState.actions = []; }
+        rememberTheme(); touch();
+        if (next === 'student' && (ui.screen === 'users' || ui.screen === 'settings')) go('#/library');
+        else render();
+        toast(next === 'student' ? 'وضع الطالب — الواجهة زي أي مشاهد' : 'وضع الأدمن');
+    }
     /* a signed-in viewer must not see anything that writes to the library
        or touches the backend; the server refuses those writes anyway */
     function canManage() { return !cloudState.user || isAdmin(); }
@@ -1735,6 +1748,13 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
     <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
+  ${roleAdmin() ? `<div class="st-viewmode">
+    <span>${icon('user')} وضع العرض</span>
+    <div class="st-segment" role="tablist">
+      <button class="st-seg" data-act="view-mode" data-mode="admin" aria-selected="${!studentView()}">أدمن</button>
+      <button class="st-seg" data-act="view-mode" data-mode="student" aria-selected="${studentView()}">طالب</button>
+    </div>
+  </div>` : ''}
   ${isAdmin() ? `<button class="st-btn st-btn-soft" data-act="nav" data-screen="users">${icon('user')} المستخدمين</button>` : ''}
   <button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>
   <button class="st-btn st-btn-soft" data-act="notif-on">${icon('bell')} تشغيل الإشعارات</button>
@@ -2947,6 +2967,7 @@ ${it.cloudPath ? (it.blobId
             case 'notice-send': sendNotice(); break;
             case 'notif-on': void askNotifications(); break;
             case 'notif-mute': toggleMute(); break;
+            case 'view-mode': setViewMode(t.dataset.mode); break;
             case 'user-open': openUserWarn(t.dataset.id); break;
             case 'user-warn': openUserWarn(t.dataset.id); break;
             case 'user-remove': openUserRemove(t.dataset.id); break;
@@ -3265,7 +3286,7 @@ ${it.cloudPath ? (it.blobId
                 data.exams = Array.isArray(loaded.exams) ? loaded.exams : [];
                 data.attempts = Array.isArray(loaded.attempts) ? loaded.attempts : [];
                 data.cloudAuth = loaded.cloudAuth && typeof loaded.cloudAuth === 'object' ? loaded.cloudAuth : {};
-                data.settings = Object.assign({ theme: 'light', welcomed: false }, loaded.settings || {});
+                data.settings = Object.assign({ theme: 'light', welcomed: false, viewMode: 'admin' }, loaded.settings || {});
                 data.createdAt = loaded.createdAt || nowTs();
             } else if (mode === 'standalone' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
                 data.settings.theme = 'dark';
