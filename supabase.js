@@ -299,6 +299,47 @@ export function createCloud(opts) {
     async function deleteItem(it) {
         unwrap(await client.from('items').delete().eq('id', it.id), 'delete item');
     }
+    /* ---------- notices: content alerts + admin messages ---------- */
+    async function loadNotices(limit) {
+        const res = await client.from('notices')
+            .select('id,kind,title,body,subject_id,item_id,created_at')
+            .order('created_at', { ascending: false })
+            .limit(limit || 200);
+        if (res.error) return [];
+        return (res.data || []).map(n => ({
+            id: n.id, kind: n.kind || 'broadcast', title: n.title || '', body: n.body || '',
+            subjectId: n.subject_id || null, itemId: n.item_id || null,
+            at: Date.parse(n.created_at) || 0,
+        }));
+    }
+    async function loadNoticeReads() {
+        const res = await client.from('notice_reads').select('notice_id');
+        if (res.error) return [];
+        return (res.data || []).map(r => r.notice_id);
+    }
+    async function markNoticesRead(ids) {
+        if (!me || !ids || !ids.length) return false;
+        const rows = ids.map(id => ({ user_id: me.id, notice_id: id }));
+        const res = await client.from('notice_reads').upsert(rows, { onConflict: 'user_id,notice_id' });
+        return !res.error;
+    }
+    async function addNotice(n) {
+        const row = {
+            kind: n.kind === 'content' ? 'content' : 'broadcast',
+            title: String(n.title || '').slice(0, 200),
+            body: String(n.body || '').slice(0, 2000),
+            subject_id: n.subjectId || null,
+            item_id: n.itemId || null,
+            created_by: me ? me.id : null,
+        };
+        unwrap(await client.from('notices').insert(row), 'notice');
+        return true;
+    }
+    async function deleteNotice(id) {
+        unwrap(await client.from('notices').delete().eq('id', id), 'notice');
+        return true;
+    }
+
     async function saveProgress(itemId, patch) {
         if (!me) return;
         const row = Object.assign({
@@ -373,7 +414,8 @@ export function createCloud(opts) {
         detectVisibility,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
-        saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
+        loadNotices, loadNoticeReads, markNoticesRead, addNotice, deleteNotice,
+    saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
         get userId() { return me ? me.id : null; },
         get email() { return me ? me.email : null; },
     };
