@@ -186,6 +186,7 @@ export function createCloud(opts) {
                     id: it.id, subjectId: it.subject_id, section: it.section, kind: it.kind,
                     title: it.title || '',
                     text: it.body || undefined, url: it.url || undefined,
+                    cloudPath: it.file_path || undefined,
                     name: it.file_name || undefined, size: it.file_size || undefined,
                     mime: it.mime || undefined, fileKind: it.file_kind || undefined,
                     examId: quizByItem.get(it.id) || undefined,
