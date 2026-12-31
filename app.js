@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.24';
+export const APP_VERSION = '3.14.25';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1498,7 +1498,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     }
 
     function gateHTML() {
-        return `<div class="st-gate">
+        return `<div class="st-gate" data-theme="${data.settings.theme === 'light' ? 'light' : 'dark'}">
   <div class="st-gate-head">
     <span class="st-brand-mark">${logoMark(46)}</span>
     <h1>${APP_NAME}</h1>
