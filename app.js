@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.23';
+export const APP_VERSION = '3.14.24';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2434,7 +2434,7 @@ ${it.cloudPath ? (it.blobId
         async function paint() {
             wrap.innerHTML = '';
             pages = [];
-            const width = Math.max(240, (wrap.clientWidth || 320) - 10);
+            const width = Math.min(920, Math.max(240, (wrap.clientWidth || 320) - 10));
             const dpr = Math.min(3, window.devicePixelRatio || 1);
             for (let n = 1; n <= total; n++) {
                 const page = await pdf.getPage(n);
