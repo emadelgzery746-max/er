@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.2';
+export const APP_VERSION = '3.15.4';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -330,7 +330,7 @@ export function createStudyApp(options) {
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
-    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, welcomed: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0, users: null, actions: [], userBusy: false, blocked: false };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, welcomed: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0, users: null, actions: [], userBusy: false, blocked: false, adminProg: null, adminProgAt: 0 };
     let pendingRecovery = null;
     /* in-app updates: version.json is published with every build */
     const updateState = { available: false, latest: '', checking: false };
@@ -436,6 +436,47 @@ export function createStudyApp(options) {
         const list = data.items.filter(i => i.openedAt && !i.done);
         if (!list.length) return null;
         return list.sort((a, b) => Number(b.openedAt) - Number(a.openedAt))[0];
+    }
+    /* ---------- إشعار لطيف لو بقاله ٣ أيام ما ذاكرش ---------- */
+    function studyNudge() {
+        if (!cloudState.user) return null;
+        const touched = data.items.filter(i => i.done || i.openedAt || i.watched);
+        if (!touched.length) return null;
+        let last = 0;
+        touched.forEach(i => { last = Math.max(last, Number(i.doneAt) || 0, Number(i.openedAt) || 0); });
+        (data.attempts || []).forEach(a => { last = Math.max(last, Number(a.at) || 0); });
+        if (!last) return null;
+        const days = Math.floor((Date.now() - last) / 86400000);
+        if (days < 3) return null;
+        try { if (localStorage.getItem('er.nudgeSeen') === String(last)) return null; } catch (e) {}
+        return {
+            id: 'nudge-' + last, kind: 'nudge', local: true,
+            title: 'وحشتنا — بقالك ' + days + ' أيام',
+            body: 'ابدأ بحاجة صغيرة النهاردة: افتح محاضرة أو راجع ملخص، والهدف الأسبوعي هيكمل لوحده.',
+            at: Date.now(),
+        };
+    }
+    async function loadAdminProgress(force) {
+        if (!isAdmin() || !cloudState.client) return;
+        if (!force && cloudState.adminProg && Date.now() - cloudState.adminProgAt < 60000) return;
+        try {
+            const rows = await withTimeout(cloudState.client.allProgress(), 15000, 'progress');
+            cloudState.adminProg = Array.isArray(rows) ? rows : [];
+            cloudState.adminProgAt = Date.now();
+            if (ui.screen === 'stats') render();
+        } catch (e) { cloudState.adminProg = cloudState.adminProg || []; }
+    }
+    function adminStats() {
+        const profs = (cloudState.profiles || []).filter(p => p.role !== 'admin');
+        const registered = profs.length;
+        const weekAgo = Date.now() - 7 * 86400000;
+        const active = profs.filter(p => Number(p.lastSeen) >= weekAgo).length;
+        const rows = cloudState.adminProg || [];
+        const bySub = {};
+        rows.forEach(r => { const it = itemById(r.itemId); if (!it) return; bySub[it.subjectId] = (bySub[it.subjectId] || 0) + 1; });
+        const top = Object.entries(bySub).sort((a, b) => b[1] - a[1])[0];
+        const topSubject = top ? subjectById(top[0]) : null;
+        return { registered, active, topName: topSubject ? topSubject.name : '', topCount: top ? top[1] : 0 };
     }
     function examResults() {
         return data.items.filter(i => i.kind === 'exam').map(it => {
@@ -720,7 +761,8 @@ export function createStudyApp(options) {
     function isMine(n) { return !!(n && n.createdBy && n.createdBy === myUserId()); }
     function unreadCount() {
         const read = cloudState.readIds || [];
-        return (cloudState.notices || []).filter(n => !isMine(n) && read.indexOf(n.id) < 0).length;
+        const base = (cloudState.notices || []).filter(n => !isMine(n) && read.indexOf(n.id) < 0).length;
+        return base + (studyNudge() ? 1 : 0);
     }
     async function refreshNotices(silent) {
         if (!cloudState.client || !cloudState.user) { cloudState.notices = []; cloudState.readIds = []; return; }
@@ -990,11 +1032,22 @@ ${acts ? `<div class="st-section-head"><h3>السجل</h3></div><div class="st-l
   <button class="st-notice-x" data-act="notice-hide" data-id="${esc(n.id)}" aria-label="شيل الإشعار">×</button>
   ${admin ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-del" data-id="${esc(n.id)}">مسح للكل</button>` : ''}
 </div>`;
-        const rows = list.length ? list.map(cardHTML).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'لما حد يبعتلك رسالة أو تحذير هتلاقيه هنا.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
+        const nudge = studyNudge();
+        const nudgeHTML = nudge ? `<div class="st-notice is-nudge" data-id="${esc(nudge.id)}">
+  <div class="st-notice-head">
+    <span class="st-notice-kind is-content">${icon('spark')} تنبيه لطيف</span>
+    <span class="st-notice-when">${esc(noticeWhen(nudge.at))}</span>
+  </div>
+  <b class="st-notice-title">${esc(nudge.title)}</b>
+  <p class="st-notice-body">${esc(nudge.body)}</p>
+  <button class="st-btn st-btn-soft st-btn-sm" data-act="nudge-dismiss">تمام</button>
+</div>` : '';
+        const allCount = list.length + (nudge ? 1 : 0);
+        const rows = (nudgeHTML + (list.length ? list.map(cardHTML).join('') : '')) || `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'لما حد يبعتلك رسالة أو تحذير هتلاقيه هنا.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
         const sentRows = sentList.length ? sentList.map(cardHTML).join('') : '';
         return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>
-  <span class="st-head-tools">${list.length ? `<span class="st-chip">${list.length}</span>` : ''}
-  ${(list.length || sentList.length) ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-clear">${icon('trash')} مسح الكل</button>` : ''}</span>
+  <span class="st-head-tools">${allCount ? `<span class="st-chip">${allCount}</span>` : ''}
+  ${(allCount || sentList.length) ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-clear">${icon('trash')} مسح الكل</button>` : ''}</span>
 </div>
 ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">${rows}</div>
 ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</h3><span class="st-chip">${sentList.length}</span></div><div class="st-notice-list is-sent">${sentRows}</div>` : ''}`;
@@ -1418,6 +1471,8 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         const avg = attempts.length ? Math.round(attempts.reduce((a, b) => a + (Number(b.percent) || 0), 0) / attempts.length) : 0;
         const byItem = id => itemById(id);
         const streak = studyStreak();
+        if (isAdmin()) void loadAdminProgress();
+        const admin = isAdmin() ? adminStats() : null;
         const worst = weakestSection();
         const rank = subjectRanking();
         const subs = visibleSubjects();
@@ -1505,6 +1560,14 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             }).join('');
         })()}
 </div>
+${admin ? `<div class="st-section-head"><h3>إحصائيات الطلبة</h3></div>
+<div class="st-panel">
+  <div class="st-stat-row">
+    <div class="st-stat"><b>${admin.registered}</b><span>طالب مسجل</span></div>
+    <div class="st-stat"><b>${admin.active}</b><span>نشط آخر ٧ أيام</span></div>
+    <div class="st-stat"><b>${admin.topName ? esc(admin.topName) : '—'}</b><span>${admin.topCount ? 'أكتر مادة بتتفتح · ' + admin.topCount + ' مرة' : 'مفيش فتح لسه'}</span></div>
+  </div>
+</div>` : ''}
 <div class="st-section-head"><h3>نتايج الامتحانات — آخر نتيجة وأحسن نتيجة</h3></div>
 <div class="st-panel">
   ${(() => {
@@ -3587,6 +3650,7 @@ ${it.cloudPath ? (it.blobId
             case 'open-subject': go('#/subject/' + id); break;
             case 'share-subject': { const s = subjectById(id); if (s) shareSubject(s); break; }
             case 'goal-set': openGoalSheet(); break;
+            case 'nudge-dismiss': { try { const nd = studyNudge(); if (nd) localStorage.setItem('er.nudgeSeen', String(nd.id).replace('nudge-', '')); } catch (e) {} render(); toast('تمام — مستنيينك ترجع'); break; }
             case 'subject-menu': if (!canManage()) { toast('تعديل المواد للأدمن بس', 'error'); break; } openSubjectMenu(id); break;
             case 'back': go(ui.tab ? '#/subject/' + ui.subjectId : '#/library'); break;
             case 'tab': ui.tab = t.dataset.tab; go('#/subject/' + ui.subjectId + '/' + ui.tab); break;
