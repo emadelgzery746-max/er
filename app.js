@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.5';
+export const APP_VERSION = '3.8.6';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -355,6 +355,7 @@ export function createStudyApp(options) {
 
     /* ---------- mutations ---------- */
     function touch() { data.updatedAt = nowTs(); scheduleSave(); }
+    function rememberTheme() { try { localStorage.setItem('er.theme', data.settings.theme === 'dark' ? 'dark' : 'light'); } catch (e) {} }
 
     function addSubject({ name, icon: ico, color }) {
         const s = { id: uid('s'), name: (name || 'مادة بدون اسم').trim(), icon: ico || 'book', color: color || '#0f766e', createdAt: nowTs() };
@@ -2765,6 +2766,7 @@ ${it.cloudPath ? (it.blobId
             case 'settings': ui.screen = 'settings'; go('#/settings'); break;
             case 'theme': {
                 data.settings.theme = data.settings.theme === 'dark' ? 'light' : 'dark';
+                rememberTheme();
                 touch(); render(); break;
             }
             case 'add-subject': if (!canManage()) { toast('إضافة المواد للأدمن بس', 'error'); break; } openSubjectSheet(null); break;
@@ -3106,6 +3108,7 @@ ${it.cloudPath ? (it.blobId
             if (u) { cloudState.user = u; cloudState.restoreTried = false; }
         }
 
+        rememberTheme();
         hydrateSeededExams();
         ui.hasSeed = !!(seedDoc && Array.isArray(seedDoc.subjects) && seedDoc.subjects.length);
         try { purgeBundled(); } catch (e) {}
