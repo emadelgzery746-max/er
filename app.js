@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.3.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -1553,7 +1553,8 @@ ${it.cloudPath ? (it.blobId
     async function blobUrlFor(it) {
         withSeed(it);
         if (it.src) return assetUrl(it.src);
-        if (!it.blobId) return null;
+        /* not saved on this device yet: stream it from the server */
+        if (!it.blobId) return cloudPublicUrl(it);
         if (ui.blobUrls.has(it.blobId)) return ui.blobUrls.get(it.blobId);
         const blob = await storage.getBlob(it.blobId);
         if (!blob) return cloudPublicUrl(it);
