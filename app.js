@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.5.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -1022,16 +1022,9 @@ export function createStudyApp(options) {
         const section = SECTION[ui.tab];
         const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : 'إضافة عنصر';
         return `
-<div class="st-subject-head">
+<div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
-  <div class="st-subject-title">
-    <span class="st-chip" style="--c:${esc(s.color || '#0f766e')}">${icon(s.icon || 'book')}</span>
-    <div><h2>${esc(s.name)}</h2><p>${p.total} عنصر · خلصت ${p.done} من ${p.total}</p></div>
-  </div>
-  <div class="st-ring st-ring-sm" style="--p:${p.percent}">
-    <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="st-ring-bg" cx="22" cy="22" r="18.5"/><circle class="st-ring-fg" cx="22" cy="22" r="18.5"/></svg>
-    <span class="st-ring-num">${p.percent}<small>%</small></span>
-  </div>
+  <span class="st-subject-name">${esc(s.name)}</span>
   ${canManage() ? `<button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>` : ''}
 </div>
 <div class="st-tabs" role="tablist">
