@@ -11,12 +11,12 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.5.2';
+export const APP_VERSION = '3.5.3';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
     { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers' },
-    { id: 'basma',     name: 'البصمة',      short: 'البصمة',  icon: 'key' },
+    { id: 'basma',     name: 'البصمجة',     short: 'البصمجة', icon: 'key' },
     { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard' },
 ];
 const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
@@ -1087,14 +1087,14 @@ ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   </button>
   <button class="st-choice-card" data-act="sum-view" data-view="basma">
     <span class="st-choice-ico">${icon('key')}</span>
-    <span class="st-choice-body"><strong>البصمة</strong><small>ملفات PDF للبصمة · ${sumBasma.length}</small></span>
+    <span class="st-choice-body"><strong>البصمجة</strong><small>ملفات PDF للبصمجة · ${sumBasma.length}</small></span>
     <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
   </button>
 </div>` : ''}
 ${ui.tab === 'summaries' && sumView ? `<div class="st-exam-viewbar">
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view-back">${icon('back')} رجوع</button>
-  <strong>${sumView === 'sum' ? 'الملخصات' : 'البصمة'}</strong>
-  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمة' : 'الملخصات'}</button>
+  <strong>${sumView === 'sum' ? 'الملخصات' : 'البصمجة'}</strong>
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمجة' : 'الملخصات'}</button>
 </div>` : ''}
 ${ui.tab === 'questions' && !qView ? `<div class="st-exam-choice">
   <button class="st-choice-card" data-act="q-view" data-view="part">
@@ -1127,7 +1127,7 @@ ${showList ? `<div class="st-list">
         const hints = {
             lectures: 'ضيف محاضرة PDF أو صورة أو فيديو، أو لينك محاضرة أونلاين.',
             summaries: 'الملخصات PDF بس — ارفع أي عدد من ملفات PDF، وكل ملف بيظهر باسمه ويتفتح من جوه التطبيق.',
-            basma: 'البصمة: ارفع فيديوهات البصمة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
+            basma: 'البصمجة: ارفع فيديوهات البصمجة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
             questions: 'اختار نوع الأسئلة من فوق: امتحانات أجزاء، امتحانات شاملة، أو بنك أسئلة متنوع.',
         };
         return `<div class="st-empty st-empty-sm">
