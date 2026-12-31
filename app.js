@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.0';
+export const APP_VERSION = '3.14.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -22,6 +22,11 @@ export const SECTIONS = [
 const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 /* الأسئلة يجمع امتحانات (section=exams) وبنك الأسئلة (section=homework) */
 const SECTION_ALIAS = { questions: ['exams', 'homework'] };
+/* exams/homework are the two halves of «الأسئلة»: give them meta so sheets don't crash */
+const SECTION_META = Object.assign({}, SECTION, {
+    exams: { id: 'exams', name: 'الأسئلة', short: 'أسئلة', icon: 'clipboard', desc: '' },
+    homework: { id: 'homework', name: 'أسئلة متنوعة', short: 'أسئلة متنوعة', icon: 'pen', desc: '' },
+});
 
 const KINDS = {
     file: { name: 'ملف', icon: 'file' },
@@ -433,7 +438,7 @@ export function createStudyApp(options) {
             if (it.vis === 'private') return;
             const s = subjectById(it.subjectId);
             if (!s || s.vis === 'private') return;
-            const label = (SECTION[it.section] && SECTION[it.section].label) || '';
+            const label = (SECTION_META[it.section] && SECTION_META[it.section].name) || '';
             const body = [s.name, label].filter(Boolean).join(' · ');
             push(() => cloudState.client.addNotice({
                 kind: 'content',
@@ -1839,7 +1844,7 @@ ${showList ? (() => {
 ${res.subjects.length ? `<div class="st-section-head"><h3>مواد <span class="st-count">${res.subjects.length}</span></h3></div><div class="st-grid st-grid-sm">${res.subjects.map(subjectCard).join('')}</div>` : ''}
 ${res.items.length ? `<div class="st-section-head"><h3>عناصر <span class="st-count">${res.items.length}</span></h3></div><div class="st-list">${res.items.map(it => {
             const s = subjectById(it.subjectId);
-            const sec = SECTION[it.section] || { name: '' };
+            const sec = SECTION_META[it.section] || { name: '' };
             return itemRow(it).replace('<span class="st-item-meta">', '<span class="st-item-meta">' + esc((s ? s.name + ' · ' : '') + sec.name + ' · '));
         }).join('')}</div>` : ''}`;
     }
@@ -2036,7 +2041,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
         const examTab = section === 'exams' || section === 'homework';
         const kinds = examTab ? ['exam', 'json'] : ['file', 'text', 'link'];
         let kind = kinds[0];
-        const html = sheetHead('إضافة في ' + SECTION[section].name, 'ملف من جهازك، نص، لينك، أو امتحان تفاعلي') + `
+        const html = sheetHead('إضافة في ' + (SECTION_META[section] ? SECTION_META[section].name : 'المادة'), 'ملف من جهازك، نص، لينك، أو امتحان تفاعلي') + `
 <div class="st-sheet-body">
   <div class="st-segment" role="tablist">
     ${kinds.map(k => `<button type="button" class="st-seg" data-sact="kind" data-kind="${k}" aria-selected="${k === kind}">${icon(KINDS[k].icon)}<span>${KINDS[k].name}</span></button>`).join('')}
@@ -2230,7 +2235,7 @@ ${it.cloudPath ? (it.blobId
   <button class="st-btn st-btn-soft" data-sact="export-exam">${icon('share')} تصدير الأسئلة</button>
 </div>`;
         }
-        const html = sheetHead(it.title, (s ? s.name + ' · ' : '') + SECTION[it.section].name) + `
+        const html = sheetHead(it.title, (s ? s.name + ' · ' : '') + (SECTION_META[it.section] ? SECTION_META[it.section].name : '')) + `
 <div class="st-sheet-body">
   ${body}
   <div class="st-sheet-actions st-sheet-actions-split">
