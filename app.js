@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.10.7';
+export const APP_VERSION = '3.11.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -610,7 +610,9 @@ export function createStudyApp(options) {
     }
     /* a signed-in viewer must not see anything that writes to the library
        or touches the backend; the server refuses those writes anyway */
-    function canManage() { return !cloudState.user || isAdmin(); }
+    /* nothing in the app is usable before a successful sign-in */
+    function gateOn() { return !cloudState.user; }
+    function canManage() { return isAdmin(); }
 
     /* ---------- notices ---------- */
     function myUserId() { return (cloudState.user && cloudState.user.id) || ''; }
@@ -1063,6 +1065,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             cloudState.restoreTried = false;
             await pullCloud();
             toast(email ? 'تم تسجيل الدخول' : 'الحساب اتعمل على الجهاز ده');
+            mount.innerHTML = shellHTML();
             go('#/library');
             render();
         } catch (e) {
@@ -1146,6 +1149,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             cloudState.restoreTried = false;
             await pullCloud();
             toast('تم تسجيل الدخول');
+            mount.innerHTML = shellHTML();
             go('#/library');
             render();
         } catch (e) {
@@ -1164,6 +1168,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         cloudState.user = null; cloudState.role = ''; cloudState.profiles = [];
         data.attempts = [];
         toast('خرجت من الحساب');
+        mount.innerHTML = gateHTML();
         render();
     }
 
@@ -1461,7 +1466,30 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         return `<button class="st-nav-btn" data-act="nav" data-screen="${screen}" aria-current="${ui.screen === screen ? 'page' : 'false'}">${icon(ico)}<span>${label}</span></button>`;
     }
 
+    function gateHTML() {
+        return `<div class="st-gate">
+  <div class="st-gate-head">
+    <span class="st-brand-mark">${logoMark(46)}</span>
+    <h1>${APP_NAME}</h1>
+    <p>${APP_TAGLINE}</p>
+  </div>
+  <div class="st-gate-body">${accountHTML()}</div>
+  <p class="st-gate-foot">${APP_NAME} · v${APP_VERSION}</p>
+  <div class="st-sheets" aria-live="polite"></div>
+  <div class="st-toasts" aria-live="polite"></div>
+</div>`;
+    }
+    function paintGate() {
+        const host = mount.querySelector('.st-gate');
+        if (host) { host.outerHTML = gateHTML(); }
+        else { mount.innerHTML = gateHTML(); }
+    }
+    function ensureShell() {
+        if (!mount.querySelector('.st-app')) mount.innerHTML = shellHTML();
+    }
     function render() {
+        if (gateOn()) { paintGate(); return; }
+        ensureShell();
         const app = mount.querySelector('.st-app');
         if (!app) return;
         app.dataset.theme = data.settings.theme;
@@ -3423,7 +3451,8 @@ ${it.cloudPath ? (it.blobId
         window.addEventListener('error', (ev) => {
             try { ui.lastError = 'ERR: ' + (ev.message || '') + ' @ ' + (ev.filename || '') + ':' + (ev.lineno || ''); } catch (e) {}
         });
-        mount.innerHTML = shellHTML();
+        if (gateOn()) mount.innerHTML = gateHTML();
+        else mount.innerHTML = shellHTML();
         ui.ready = true;
         if (storage.mode === 'memory') { ui.saveState = 'error'; }
         window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvent = ev; });
