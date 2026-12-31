@@ -197,7 +197,11 @@ body {
 @media (min-width: 1200px) {
   .st-shell { max-width: 1180px; padding: 28px 32px 56px; }
   .st-grid { grid-template-columns: repeat(4, 1fr); gap: 14px; }
-  .st-hero { padding: 24px 28px; }
+  .st-hero { padding: 26px 32px; column-gap: 28px; display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .st-hero-text { max-width: 66ch; }
+  .st-hero .st-ring { width: 104px; height: 104px; }
+  .st-hero .st-ring-num { font-size: 21px; }
+  .st-hero .st-ring-num small { font-size: 12px; }
   .st-hero h2 { font-size: 26px; }
   .st-hero-sub { font-size: 13.5px; }
   .st-card { padding: 17px; }
