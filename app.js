@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.11.3';
+export const APP_VERSION = '3.11.4';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1021,36 +1021,6 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         if (/^(asdf|sdfg|dfgh|fghj|qwer|wert|erty|zxcv|xcvb|hjkl|test|user|admin|name|abc|abcd|asdfasdf|testtest|qwerty)$/.test(letters)) return 'ده مش اسم — اكتب اسمك الحقيقي';
         if (/^[a-z]{5,}$/.test(letters) && !/[aeiouy]/.test(letters)) return 'ده مش اسم — اكتب اسمك الحقيقي';
         return '';
-    }
-    function openEmailHelp() {
-        openSheet(sheetHead('الإيميل ليه؟', 'اختياري بس مفيد') + `
-<div class="st-sheet-body">
-  <p class="st-muted">الإيميل هو اللي بيحفظ حسابك وبيخليك ترجّع بياناتك وتدخل من أي جهاز. من غيره الحساب مربوط بالجهاز ده بس، وبياناتك اللي جوه التطبيق (المواد والمحاضرات والامتحانات) ممكن تضيع. بياناتك على الموبايل مش هتتأثر.</p>
-</div>
-<div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="close">تمام</button></div>`, {
-            onAction(act) { if (act === 'close') closeSheet(); },
-        });
-    }
-    function openGuestWarning(draft) {
-        openSheet(sheetHead('متأكد إنك مش عايز تحط إيميل؟', 'الخطوة دي مهمة') + `
-<div class="st-sheet-body">
-  <p class="st-error">لو سجلت من غير إيميل، بياناتك اللي جوه التطبيق — المواد والمحاضرات والامتحانات — ممكن تضيع، وهتحتاج تسجل من جديد لو رجعت. بياناتك على الموبايل مش هتتأثر. تحب تكمّل؟</p>
-</div>
-<div class="st-sheet-foot">
-  <button class="st-btn st-btn-primary" data-sact="guest-go">كمّل من غير إيميل</button>
-  <button class="st-btn st-btn-soft" data-sact="guest-email">أضيف إيميل</button>
-</div>`, {
-            onAction(act) {
-                if (act === 'guest-go') { closeSheet(); doSignUp(draft); return; }
-                if (act === 'guest-email') {
-                    closeSheet();
-                    setTimeout(() => {
-                        const el = mount.querySelector('#au-email');
-                        if (el) { el.focus(); try { el.scrollIntoView({ block: 'center' }); } catch (e) {} }
-                    }, 260);
-                }
-            },
-        });
     }
     async function doSignUp({ name, email, pass }) {
         cloudState.busy = true; cloudState.error = ''; render();
@@ -3101,7 +3071,6 @@ ${it.cloudPath ? (it.blobId
             case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
             case 'notice-send': sendNotice(); break;
             case 'notif-on': void askNotifications(); break;
-            case 'email-help': openEmailHelp(); break;
             case 'notif-mute': toggleMute(); break;
             case 'view-mode': setViewMode(t.dataset.mode); break;
             case 'user-open': openUserWarn(t.dataset.id); break;
