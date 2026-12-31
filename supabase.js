@@ -423,6 +423,10 @@ export function createCloud(opts) {
         unwrap(await client.from('notices').insert(row), 'notice');
         return true;
     }
+    async function clearAllNotices() {
+        unwrap(await client.from('notices').delete().gte('created_at', '1970-01-01'), 'clear notices');
+        return true;
+    }
     async function deleteNotice(id) {
         unwrap(await client.from('notices').delete().eq('id', id), 'notice');
         return true;
@@ -502,7 +506,7 @@ export function createCloud(opts) {
         detectVisibility,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
-        loadNotices, sendWelcome, loadNoticeReads, markNoticesRead, addNotice, deleteNotice,
+        loadNotices, sendWelcome, loadNoticeReads, markNoticesRead, addNotice, deleteNotice, clearAllNotices,
     loadUsers, touchMe, sendWarning, setUserStatus, logAction, loadActions, userProgress,
     saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
         get userId() { return me ? me.id : null; },
