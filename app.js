@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.8.0';
+export const APP_VERSION = '2.9.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -312,6 +312,7 @@ export function createStudyApp(options) {
         hasSeed: false,
         authTab: 'in',
         authMode: 'in',
+        examFilter: 'all',
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
@@ -1018,7 +1019,9 @@ export function createStudyApp(options) {
         const s = subjectById(subjectId);
         if (!s) { return `<div class="st-empty"><h3>المادة مش موجودة</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع للمكتبة</button></div>`; }
         const p = subjectProgress(s.id);
-        const list = itemsOf(s.id, ui.tab);
+        const all = itemsOf(s.id, ui.tab);
+        const filter = ui.tab === 'exams' ? (ui.examFilter || 'all') : 'all';
+        const list = filter === 'all' ? all : all.filter(it => filter === 'part' ? !!examPartId(it) : !examPartId(it));
         const section = SECTION[ui.tab];
         const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : (ui.tab === 'summaries' ? 'إضافة PDF' : 'إضافة عنصر'));
         return `
@@ -1039,6 +1042,11 @@ export function createStudyApp(options) {
   <h3>${section.name}</h3>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
 </div>
+${ui.tab === 'exams' ? `<div class="st-exam-filter" role="tablist">
+  <button data-act="exam-filter" data-filter="all" aria-pressed="${filter === 'all'}">الكل ${all.length}</button>
+  <button data-act="exam-filter" data-filter="part" aria-pressed="${filter === 'part'}">امتحانات أجزاء ${all.filter(it => !!examPartId(it)).length}</button>
+  <button data-act="exam-filter" data-filter="full" aria-pressed="${filter === 'full'}">شاملة ${all.filter(it => !examPartId(it)).length}</button>
+</div>` : ''}
 <div class="st-list">
   ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
 </div>`;
@@ -1058,6 +1066,25 @@ export function createStudyApp(options) {
   <p>${hints[tab] || ''}</p>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab}">${icon('plus')} إضافة أول عنصر</button>` : ''}
 </div>`;
+    }
+    /* exams are either tied to one lecture ("جزء") or cover everything ("شامل") */
+    function examPartId(it) {
+        const t = String((it && it.text) || '');
+        return t.indexOf('part:') === 0 ? t.slice(5) : '';
+    }
+    function examPartLabel(it) {
+        const id = examPartId(it);
+        if (!id) return 'شامل';
+        const lec = itemById(id);
+        return lec ? 'جزء: ' + lec.title : 'جزء محذوف';
+    }
+    function partSelectHTML(subjectId, selected) {
+        const lectures = itemsOf(subjectId, 'lectures');
+        return `<label class="st-label" for="exam-part">الامتحان تابع لإيه؟</label>
+<select id="exam-part" class="st-input">
+  <option value="">شامل كل المحتوى</option>
+  ${lectures.map(l => `<option value="${esc(l.id)}"${selected === l.id ? ' selected' : ''}>جزء: ${esc(l.title)}</option>`).join('')}
+</select>`;
     }
     function itemRow(it) {
         const k = it.kind;
@@ -1083,7 +1110,7 @@ export function createStudyApp(options) {
   <button class="st-item-main" data-act="open-item" data-id="${it.id}">
     <span class="st-item-ico" style="color:${color}">${icon(ico)}</span>
     <span class="st-item-text">
-      <span class="st-item-title">${esc(it.title)}</span>
+      <span class="st-item-title">${esc(it.title)}${k === 'exam' ? `<span class="st-item-tag${examPartId(it) ? '' : ' is-full'}">${esc(examPartLabel(it))}</span>` : ''}</span>
       <span class="st-item-meta">${esc(meta)}</span>
     </span>
   </button>
@@ -1300,6 +1327,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
   <div class="st-segment" role="tablist">
     ${kinds.map(k => `<button type="button" class="st-seg" data-sact="kind" data-kind="${k}" aria-selected="${k === kind}">${icon(KINDS[k].icon)}<span>${KINDS[k].name}</span></button>`).join('')}
   </div>
+  ${section === 'exams' ? `<div style="margin-top:10px">${partSelectHTML(ui.subjectId, '')}</div>` : ''}
   <div id="add-body"></div>
 </div>`;
         const panel = openSheet(html, {
@@ -1332,12 +1360,13 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
                     closeSheet(); render(); toast('تمت الإضافة');
                     return;
                 }
-                if (act === 'new-exam') { closeSheet(); setTimeout(() => openExamBuilder(null, section), 120); return; }
+                if (act === 'new-exam') { const part = p.querySelector('#exam-part'); closeSheet(); setTimeout(() => openExamBuilder(null, section, null, part ? part.value : ''), 120); return; }
                 if (act === 'pick-exam-file') { const i = p.querySelector('#add-exam-file'); if (i) i.click(); return; }
                 if (act === 'save-exam-json') {
                     const raw = p.querySelector('#add-exam-text').value.trim();
                     if (!raw) { toast('اختار ملف أو الصق JSON', 'error'); return; }
-                    void importExamJSON(raw, section);
+                    const part = p.querySelector('#exam-part');
+                    void importExamJSON(raw, section, part ? part.value : '');
                     return;
                 }
             },
@@ -1811,10 +1840,10 @@ ${it.cloudPath ? (it.blobId
         if (!questions.length) throw new Error('الامتحان فاضي');
         return { title, questions };
     }
-    async function importExamJSON(raw, section) {
+    async function importExamJSON(raw, section, partId) {
         try {
             const exam = normalizeExamJSON(raw);
-            await addItem(ui.subjectId, section || 'exams', { kind: 'exam', title: exam.title, exam: { id: uid('e'), title: exam.title, questions: exam.questions } });
+            await addItem(ui.subjectId, section || 'exams', { kind: 'exam', title: exam.title, text: partId ? 'part:' + partId : undefined, exam: { id: uid('e'), title: exam.title, questions: exam.questions } });
             closeSheet(); render();
             toast('تم استيراد ' + exam.questions.length + ' سؤال');
         } catch (e) {
@@ -1834,7 +1863,7 @@ ${it.cloudPath ? (it.blobId
     function newQuestion(type) {
         return { id: uid('q'), type: type || 'mcq', text: '', options: ['', ''], answer: 0, explain: '' };
     }
-    function openExamBuilder(item, section, existingExam) {
+    function openExamBuilder(item, section, existingExam, partId) {
         const subjectId = (item && item.subjectId) || ui.subjectId;
         const draft = existingExam
             ? JSON.parse(JSON.stringify(existingExam))
@@ -1889,7 +1918,7 @@ ${it.cloudPath ? (it.blobId
                         updateItem(item.id, { title });
                         closeSheet(); render(); toast('تم حفظ الامتحان');
                     } else {
-                        void addItem(subjectId, section || 'exams', { kind: 'exam', title, exam: { id: draft.id, title, questions: clean } })
+                        void addItem(subjectId, section || 'exams', { kind: 'exam', title, text: partId ? 'part:' + partId : undefined, exam: { id: draft.id, title, questions: clean } })
                             .then(() => { closeSheet(); render(); toast('تم إنشاء الامتحان'); });
                     }
                 }
@@ -2339,6 +2368,7 @@ ${it.cloudPath ? (it.blobId
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
+            case 'exam-filter': ui.examFilter = t.dataset.filter || 'all'; render(); break;
             case 'update-now': void applyUpdate(); break;
             case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id + '/lectures'); break;
