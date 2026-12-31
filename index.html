@@ -16,15 +16,14 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 <style>
-  html, body { margin: 0; background: #f3f1ea; }
-  @media (prefers-color-scheme: dark) { html, body { background: #0b1211; } }
+  html, body { margin: 0; background: #0b1211; }
 </style>
 <script>
   /* the app's own theme wins over the system one, straight away, so the
      screen never flashes white while the app boots */
   try {
     var t = localStorage.getItem('er.theme');
-    if (t === 'dark' || t === 'light') document.documentElement.style.background = t === 'dark' ? '#0b1211' : '#f3f1ea';
+    document.documentElement.style.background = (t === 'light') ? '#f3f1ea' : '#0b1211';
   } catch (e) {}
 </script>
 </head>
