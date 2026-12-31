@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.1';
+export const APP_VERSION = '3.15.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1752,21 +1752,21 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     /* ---------- library screen ---------- */
     function libraryHTML() {
         const o = overallProgress();
-        if (!data.subjects.length) {
-            const resume = lastOpenedItem();
-        const resumeHTML = resume ? (() => {
-            const rs = subjectById(resume.subjectId);
-            return `
+        const resume = lastOpenedItem();
+    const resumeHTML = resume ? (() => {
+        const rs = subjectById(resume.subjectId);
+        return `
 <button class="st-resume" data-act="open-item" data-id="${resume.id}">
   <span class="st-resume-ico">${icon('play', 'st-ico-flip')}</span>
   <span class="st-resume-text">
-    <span class="st-resume-label">كمّل منين ما وقفت</span>
-    <strong>${esc(resume.title)}</strong>
-    <small>${esc(rs ? rs.name : '')} · ${esc((SECTION[resume.section] || {}).name || '')}</small>
+<span class="st-resume-label">كمّل منين ما وقفت</span>
+<strong>${esc(resume.title)}</strong>
+<small>${esc(rs ? rs.name : '')} · ${esc((SECTION[resume.section] || {}).name || '')}</small>
   </span>
   <span class="st-resume-go">${icon('back', 'st-ico-flip')}</span>
 </button>`;
-        })() : '';
+    })() : '';
+        if (!data.subjects.length) {
         return cloudBannerHTML() + `
 <section class="st-hero">
   <div class="st-hero-text">
