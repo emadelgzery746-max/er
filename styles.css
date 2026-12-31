@@ -657,6 +657,8 @@ body {
 .st-auth-form { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .st-auth-form .st-btn { margin-top: 10px; }
 .st-error { margin: 10px 0 0; font-size: 12.5px; color: #b42318; line-height: 1.6; }
+/* في الوضع الليلي الأحمر الغامق مش بيتقري — نستخدم أحمر فاتح */
+.st-app[data-theme="dark"] .st-error, .st-gate[data-theme="dark"] .st-error { color: #ff9b90; }
 
 .st-progress-row { padding: 10px 0; border-bottom: 1px solid var(--st-line); }
 .st-progress-row:last-child { border-bottom: 0; padding-bottom: 0; }
