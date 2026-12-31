@@ -699,6 +699,15 @@ body {
 
 @media (min-width: 760px) {
   .st-app { font-size: 15px; }
+  /* ---- الديسكتوب: كروت المعلومات والوسائط متتمدش على عرض الشاشة ---- */
+  .st-facts { grid-template-columns: repeat(3, minmax(0, 190px)); justify-content: start; }
+  .st-sheet-body > .st-btn-block { max-width: 460px; }
+  .st-preview { max-width: 1040px; width: 100%; margin: 0 auto; }
+  .st-preview video { width: auto; max-width: 100%; max-height: 68vh; margin-inline: auto; }
+  .st-preview img { width: auto; max-width: 100%; max-height: 68vh; margin-inline: auto; }
+  .st-preview iframe { height: 62vh; }
+  .st-pdf-pages { max-height: 68vh; }
+  .st-exam-facts { justify-content: start; }
   .st-shell { padding: 24px 24px 48px; }
   .st-hero { padding: 22px 24px; }
   .st-hero h2 { font-size: 24px; }
@@ -899,7 +908,8 @@ body {
 .st-exam-nav .st-btn { flex: 1; }
 
 /* ---------- قارئ PDF ---------- */
-.st-pdf{display:flex;flex-direction:column;gap:8px}
+.st-pdf{display:flex;flex-direction:column;gap:8px;width:100%}
+.st-preview > .st-pdf{justify-self:stretch;align-self:stretch;width:100%}
 .st-pdf-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border-radius:12px;background:var(--st-soft,rgba(148,163,184,.12))}
 .st-pdf-zoomval{font-size:13px;font-weight:700;min-width:44px;text-align:center}
 .st-pdf-count{font-size:13px;font-weight:700;margin-inline-start:auto;color:var(--st-muted,#94a3b8)}
