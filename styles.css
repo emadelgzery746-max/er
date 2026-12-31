@@ -802,3 +802,14 @@ body {
 /* notification permission card */
 .st-perm b { display: flex; align-items: center; gap: 6px; font-size: 14px; margin-bottom: 4px; }
 .st-perm .st-btn { margin-top: 8px; }
+
+/* swipeable notices */
+.st-notice { position: relative; touch-action: pan-y; transition: transform .18s ease, opacity .18s ease; }
+.st-notice-x { position: absolute; top: 8px; inset-inline-start: 8px; width: 22px; height: 22px; border-radius: 999px;
+  border: 1px solid var(--st-line); background: var(--st-surface); color: var(--st-muted); font-size: 14px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.st-mute-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0;
+  padding: 10px 14px; border: 1px solid var(--st-line); border-radius: 14px; background: var(--st-surface); font-size: 13px; }
+.st-mute-row span { display: inline-flex; align-items: center; gap: 6px; }
+.st-mute-on { color: var(--st-ok, #15803d); font-weight: 700; }
+.st-mute-off { color: var(--st-danger, #dc2626); font-weight: 700; }
