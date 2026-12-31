@@ -839,3 +839,12 @@ body {
   padding: 10px 12px; border: 1px solid var(--st-line); border-radius: 14px; background: var(--st-surface); font-size: 13px; }
 .st-viewmode > span { display: inline-flex; align-items: center; gap: 6px; }
 .st-viewmode .st-segment { margin: 0; }
+
+/* admin settings tiles */
+.st-admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.st-admin-tile { display: grid; gap: 4px; text-align: start; background: var(--st-surface); border: 1px solid var(--st-line);
+  border-radius: 14px; padding: 12px; font: inherit; color: inherit; cursor: pointer; }
+.st-admin-tile.is-static { cursor: default; }
+.st-admin-tile b { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.st-admin-tile span { font-size: 11.5px; color: var(--st-muted); }
+.st-admin-tile .st-segment { margin: 4px 0 0; }
