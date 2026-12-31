@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.13.0';
+export const APP_VERSION = '3.14.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -301,7 +301,7 @@ export function createStudyApp(options) {
         attempts: [],
         examRuns: {},
         cloudAuth: {},
-        settings: { theme: 'light', welcomed: false, cloud: Object.assign({ enabled: true }, DEFAULT_CLOUD) },
+        settings: { theme: 'dark', welcomed: false, cloud: Object.assign({ enabled: true }, DEFAULT_CLOUD) },
         createdAt: nowTs(),
         updatedAt: nowTs(),
     };
@@ -1625,6 +1625,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
 <div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
   <span class="st-subject-name">${esc(s.name)}</span>
+  <button class="st-icon-btn" data-act="share-subject" data-id="${s.id}" aria-label="مشاركة المادة">${icon('share')}</button>
   ${canManage() ? `<button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>` : ''}
 </div>
 <div class="st-section-list" role="tablist">
@@ -1778,6 +1779,7 @@ ${showList ? (() => {
                 meta = n + ' سؤال' + best;
             }
         }
+        if (it.blobId) meta = [meta, 'محفوظ على الجهاز'].filter(Boolean).join(' · ');
         const color = k === 'exam' ? 'var(--st-warm)' : k === 'link' ? 'var(--st-info)' : k === 'text' ? 'var(--st-ok)' : 'var(--st-accent)';
         return `
 <div class="st-item${it.done ? ' is-done' : ''}" data-id="${it.id}">
@@ -2200,9 +2202,11 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
 ${it.cloudPath ? (it.blobId
                 ? `<div class="st-offline-note">${icon('check')}<span>النسخة على جهازك — بتشتغل من غير نت</span></div>`
                 : `<button class="st-btn st-btn-primary st-btn-block" data-sact="save-local">${icon('download')} نزّل على جهازك (${fmtSize(it.size)}) — بيشتغل من غير نت</button>`) : ''}
+  ${it.blobId ? `<button class="st-btn st-btn-ghost st-btn-block" data-sact="drop-local">${icon('trash')} شيل النسخة المحفوظة من الجهاز</button>` : ''}
 <div class="st-sheet-actions">
   <button class="st-btn st-btn-primary" data-sact="open-file">${icon('open')} فتح الملف</button>
   <button class="st-btn st-btn-soft" data-sact="download">${icon('download')} تنزيل</button>
+  <button class="st-btn st-btn-ghost" data-sact="share-item">${icon('share')} مشاركة</button>
 </div>`;
         } else if (kind === 'text') {
             body = `<div class="st-note">${esc(it.text || '').replace(/\n/g, '<br>')}</div>
@@ -2280,6 +2284,13 @@ ${it.cloudPath ? (it.blobId
                 if (act === 'delete') { confirmDelete(it); return; }
                 if (act === 'edit-text') { openTextSheet(it); return; }
                 if (act === 'save-local') { void saveLocalCopy(it); return; }
+                if (act === 'drop-local') {
+                    const bid = it.blobId;
+                    if (bid) { storage.delBlob(bid).catch(() => {}); delete it.blobId; delete it.localCopyAt; touch(); }
+                    closeSheet(); render(); toast('النسخة المحفوظة اتشالت — الملف هيفتح بالنت بس');
+                    return;
+                }
+                if (act === 'share-item') { closeSheet(); shareItem(it); return; }
                 if (act === 'open-file') { void openFile(it, true); return; }
                 if (act === 'download') { void downloadFile(it); return; }
                 if (act === 'toggle-vis') {
@@ -2525,10 +2536,45 @@ ${it.cloudPath ? (it.blobId
             },
         });
     }
+    function appUrl(hashPath) {
+        try { return location.origin + location.pathname + (hashPath || ''); } catch (e) { return hashPath || ''; }
+    }
+    async function shareLink(data) {
+        const text = data.text || '';
+        try {
+            if (navigator.share) { await navigator.share({ title: data.title || APP_NAME, text, url: data.url }); return true; }
+        } catch (e) { if (e && e.name === 'AbortError') return false; }
+        try {
+            await navigator.clipboard.writeText([text, data.url].filter(Boolean).join(' '));
+            toast('اللينك اتنسخ — الصقه في واتساب أو أي مكان');
+            return true;
+        } catch (e) {
+            toast('مش قادر أفتح المشاركة على المتصفح ده', 'error');
+            return false;
+        }
+    }
+    function shareSubject(s) {
+        const count = itemsOf(s.id).length;
+        void shareLink({
+            title: s.name,
+            text: 'مادة «' + s.name + '» على ER' + (count ? ' — ' + count + ' عنصر' : ''),
+            url: appUrl('#/subject/' + s.id),
+        });
+    }
+    function shareItem(it) {
+        const s = subjectById(it.subjectId);
+        const isExam = it.kind === 'exam';
+        void shareLink({
+            title: it.title,
+            text: (isExam ? 'امتحان «' + it.title + '»' : '«' + it.title + '»') + (s ? ' — مادة ' + s.name : '') + ' على ER',
+            url: appUrl(isExam ? '#/exam/' + it.id : '#/subject/' + it.subjectId),
+        });
+    }
     function openSubjectMenu(subjectId) {
         const s = subjectById(subjectId); if (!s) return;
         const html = sheetHead(s.name, 'خيارات المادة') + `
 <div class="st-sheet-body st-menu">
+  <button class="st-menu-item" data-sact="share">${icon('share')} مشاركة المادة</button>
   <button class="st-menu-item" data-sact="edit">${icon('edit')} إعادة التسمية والأيقونة</button>
   <button class="st-menu-item" data-sact="toggle-vis">${icon('key')} ${isPrivate(s) ? 'خليها عامة' : 'خليها خاصة (تظهر لك بس)'}</button>
   <button class="st-menu-item st-danger" data-sact="delete">${icon('trash')} حذف المادة وكل عناصرها</button>
@@ -2536,6 +2582,7 @@ ${it.cloudPath ? (it.blobId
         openSheet(html, {
             onAction(act) {
                 if (act === 'close') return closeSheet();
+                if (act === 'share') { closeSheet(); shareSubject(s); return; }
                 if (act === 'edit') { closeSheet(); setTimeout(() => openSubjectSheet(s), 120); return; }
                 if (act === 'toggle-vis') {
                     if (!canManage()) return;
@@ -3157,6 +3204,7 @@ ${it.cloudPath ? (it.blobId
             case 'update-now': void applyUpdate(); break;
             case 'check-update': void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id); break;
+            case 'share-subject': { const s = subjectById(id); if (s) shareSubject(s); break; }
             case 'subject-menu': if (!canManage()) { toast('تعديل المواد للأدمن بس', 'error'); break; } openSubjectMenu(id); break;
             case 'back': go(ui.tab ? '#/subject/' + ui.subjectId : '#/library'); break;
             case 'tab': ui.tab = t.dataset.tab; go('#/subject/' + ui.subjectId + '/' + ui.tab); break;
@@ -3464,7 +3512,7 @@ ${it.cloudPath ? (it.blobId
                 data.attempts = Array.isArray(loaded.attempts) ? loaded.attempts : [];
                 data.examRuns = loaded.examRuns && typeof loaded.examRuns === 'object' ? loaded.examRuns : {};
                 data.cloudAuth = loaded.cloudAuth && typeof loaded.cloudAuth === 'object' ? loaded.cloudAuth : {};
-                data.settings = Object.assign({ theme: 'light', welcomed: false, viewMode: 'admin' }, loaded.settings || {});
+                data.settings = Object.assign({ theme: 'dark', welcomed: false, viewMode: 'admin' }, loaded.settings || {});
                 data.createdAt = loaded.createdAt || nowTs();
             } else if (mode === 'standalone' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
                 data.settings.theme = 'dark';
