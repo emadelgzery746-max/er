@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.2';
+export const APP_VERSION = '3.14.3';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2361,6 +2361,97 @@ ${it.cloudPath ? (it.blobId
         });
     }
 
+    /* ---------- قارئ PDF جوه التطبيق (صفحات + تكبير + تنقّل) ---------- */
+    async function pdfBytes(it) {
+        if (it.blobId) {
+            try { const blob = await storage.getBlob(it.blobId); if (blob) return new Uint8Array(await blob.arrayBuffer()); } catch (e) {}
+        }
+        const pub = cloudPublicUrl(it);
+        if (pub) { try { const r = await fetch(pub); if (r.ok) return new Uint8Array(await r.arrayBuffer()); } catch (e) {} }
+        if (cloudState.client && it.cloudPath) {
+            try {
+                const signed = await cloudState.client.signedUrl(it.cloudPath);
+                if (signed) { const r = await fetch(signed); if (r.ok) return new Uint8Array(await r.arrayBuffer()); }
+            } catch (e) {}
+        }
+        return null;
+    }
+    async function renderPdfViewer(host, it) {
+        host.innerHTML = `<div class="st-pdf">
+  <div class="st-pdf-bar">
+    <button class="st-icon-btn" data-pdf="out" aria-label="تصغير">−</button>
+    <span class="st-pdf-zoomval">100%</span>
+    <button class="st-icon-btn" data-pdf="in" aria-label="تكبير">+</button>
+    <span class="st-pdf-count">…</span>
+    <span class="st-pdf-nav">
+      <button class="st-btn st-btn-ghost st-btn-sm" data-pdf="prev">السابق</button>
+      <button class="st-btn st-btn-ghost st-btn-sm" data-pdf="next">التالي</button>
+    </span>
+  </div>
+  <div class="st-pdf-pages"><div class="st-pdf-load">بيتم تحميل الملف…</div></div>
+</div>`;
+        const wrap = host.querySelector('.st-pdf-pages');
+        const countEl = host.querySelector('.st-pdf-count');
+        const zoomEl = host.querySelector('.st-pdf-zoomval');
+        let pdf = null, zoom = 1, pages = [], idx = 0;
+        try {
+            const pdfjs = await import('./vendor/pdf/pdf.min.mjs');
+            pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf/pdf.worker.min.mjs';
+            const data = await pdfBytes(it);
+            if (!data || !data.length) throw new Error('nofile');
+            pdf = await pdfjs.getDocument({ data }).promise;
+        } catch (e) {
+            wrap.innerHTML = '<div class="st-preview-empty">' + icon('alert') + '<span>مش قادر أعرض الملف هنا — استخدم «فتح الملف» أو «تنزيل».</span></div>';
+            return;
+        }
+        const total = pdf.numPages;
+        const setIdx = (i) => {
+            idx = Math.max(0, Math.min(total - 1, i));
+            countEl.textContent = (idx + 1) + ' / ' + total;
+            if (pages[idx] && pages[idx].scrollIntoView) { try { pages[idx].scrollIntoView({ block: 'start' }); } catch (e) {} }
+        };
+        async function paint() {
+            wrap.innerHTML = '';
+            pages = [];
+            const width = Math.max(240, (wrap.clientWidth || 320) - 10);
+            for (let n = 1; n <= total; n++) {
+                const page = await pdf.getPage(n);
+                const base = page.getViewport({ scale: 1 });
+                const vp = page.getViewport({ scale: (width / base.width) * zoom });
+                const canvas = document.createElement('canvas');
+                canvas.className = 'st-pdf-page';
+                canvas.width = Math.floor(vp.width);
+                canvas.height = Math.floor(vp.height);
+                wrap.appendChild(canvas);
+                pages.push(canvas);
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+                if (n === 1) { const l = wrap.querySelector('.st-pdf-load'); if (l) l.remove(); }
+                if (n === 1) setIdx(0);
+            }
+        }
+        await paint();
+        wrap.addEventListener('scroll', () => {
+            if (!pages.length) return;
+            const top = wrap.getBoundingClientRect().top + 40;
+            let best = 0;
+            pages.forEach((c, i) => { if (c.getBoundingClientRect().top <= top) best = i; });
+            if (best !== idx) { idx = best; countEl.textContent = (idx + 1) + ' / ' + total; }
+        }, { passive: true });
+        host.querySelectorAll('[data-pdf]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const a = btn.dataset.pdf;
+                if (a === 'in' || a === 'out') {
+                    zoom = Math.min(2.5, Math.max(0.6, zoom + (a === 'in' ? 0.25 : -0.25)));
+                    zoomEl.textContent = Math.round(zoom * 100) + '%';
+                    await paint();
+                    setIdx(idx);
+                    return;
+                }
+                setIdx(a === 'next' ? idx + 1 : idx - 1);
+            });
+        });
+    }
+
     async function paintPreview(host, it) {
         if (!host) return;
         const url = await blobUrlFor(it);
@@ -2376,7 +2467,7 @@ ${it.cloudPath ? (it.blobId
             if (v) bindVideoProgress(v, it);
         }
         else if (k === 'audio') host.innerHTML = '<audio src="' + url + '" controls></audio>';
-        else if (k === 'pdf') host.innerHTML = '<iframe src="' + url + '" title="' + esc(it.title) + '"></iframe>';
+        else if (k === 'pdf') { void renderPdfViewer(host, it); }
         else if (k === 'text') {
             try { const t = await (await storage.getBlob(it.blobId)).text(); host.innerHTML = '<pre class="st-pre">' + esc(t.slice(0, 4000)) + '</pre>'; }
             catch (e) { host.innerHTML = '<div class="st-preview-empty">معاينة غير متاحة</div>'; }
