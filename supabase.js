@@ -405,6 +405,11 @@ export function createCloud(opts) {
         if (res.error) return [];
         return (res.data || []).map(a => ({ id: a.id, kind: a.kind, userId: a.user_id, body: a.body || '', at: Date.parse(a.created_at) || 0 }));
     }
+    async function allProgress() {
+        const res = await client.from('progress').select('item_id,user_id,completed,updated_at').limit(5000);
+        if (res.error) return [];
+        return (res.data || []).map(r => ({ itemId: r.item_id, userId: r.user_id, completed: !!r.completed, at: Date.parse(r.updated_at) || 0 }));
+    }
     async function userProgress(userId) {
         const res = await client.from('progress').select('item_id,completed,updated_at').eq('user_id', userId);
         if (res.error) return [];
@@ -507,7 +512,7 @@ export function createCloud(opts) {
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
         loadNotices, sendWelcome, loadNoticeReads, markNoticesRead, addNotice, deleteNotice, clearAllNotices,
-    loadUsers, touchMe, sendWarning, setUserStatus, logAction, loadActions, userProgress,
+    loadUsers, touchMe, sendWarning, setUserStatus, logAction, loadActions, userProgress, allProgress,
     saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
         get userId() { return me ? me.id : null; },
         get email() { return me ? me.email : null; },
