@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -511,6 +511,9 @@ export function createStudyApp(options) {
         Promise.resolve().then(fn).catch(cloudFail);
     }
     function isAdmin() { return cloudState.role === 'admin'; }
+    /* a signed-in viewer must not see anything that writes to the library
+       or touches the backend; the server refuses those writes anyway */
+    function canManage() { return !cloudState.user || isAdmin(); }
 
     async function initCloud() {
         const cfg = cloudCfg();
@@ -660,9 +663,10 @@ export function createStudyApp(options) {
   <p class="st-muted st-small">الأدمن: ${esc(adminLabel())}</p>
   ${cloudState.syncedAt ? `<p class="st-muted st-small">آخر مزامنة: ${esc(fmtTime(cloudState.syncedAt))}</p>` : ''}
   <div class="st-panel-actions">
-    <button class="st-btn st-btn-soft" data-act="cloud-refresh">${icon('download')} تحديث من السيرفر</button>
+    ${canManage() ? `<button class="st-btn st-btn-soft" data-act="cloud-refresh">${icon('download')} تحديث من السيرفر</button>` : ''}
     <button class="st-btn st-btn-ghost" data-act="cloud-signout">تسجيل خروج</button>
   </div>
+  ${canManage() ? '' : '<p class="st-muted st-small">حسابك مشاهد: بتتفرج على المحاضرات وتحل الامتحانات. إضافة المواد والملفات للأدمن.</p>'}
 </div>`;
     }
 
@@ -1160,13 +1164,13 @@ ${accountPanelHTML()}
   <p class="st-muted st-small">التخزين: ${esc(modeLabel)}</p>
   <div id="st-usage" class="st-usage"></div>
 </div>
-<div class="st-section-head"><h3>نقل المكتبة</h3></div>
+${canManage() ? `<div class="st-section-head"><h3>نقل المكتبة</h3></div>
 <div class="st-panel st-panel-actions">
   <button class="st-btn st-btn-soft" data-act="export">${icon('share')} تصدير المكتبة</button>
   <button class="st-btn st-btn-soft" data-act="import">${icon('upload')} استيراد ملف</button>
   <p class="st-muted st-small">ملف واحد (JSON) فيه المواد والعناصر والامتحانات. الملفات نفسها اختيارية عشان حجمها.</p>
-</div>
-${ui.hasSeed ? `<div class="st-section-head"><h3>المحتوى القديم</h3></div>
+</div>` : ''}
+${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى القديم</h3></div>
 <div class="st-panel st-panel-actions">
   <button class="st-btn st-btn-soft" data-act="restore">${icon('download')} استرجاع المحتوى القديم</button>
   <p class="st-muted st-small">المواد والملفات والامتحانات اللي كانت متحمّلة قبل كده لسه جوه التطبيق — ضغطة واحدة ترجّعها زي ما كانت.</p>
@@ -1178,8 +1182,8 @@ ${ui.hasSeed ? `<div class="st-section-head"><h3>المحتوى القديم</h3
     <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
-  <button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
-  <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>
+  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
+  <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>` : ''}
 </div>`;
     }
     function emptyArt() {
@@ -2311,7 +2315,7 @@ ${it.cloudPath ? (it.blobId
             case 'auth-back': ui.authMode = ui.authTab; cloudState.error = ''; cloudState.notice = ''; render(); break;
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
-            case 'cloud-refresh': void pullCloud(); break;
+            case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
             case 'open-subject': go('#/subject/' + id + '/lectures'); break;
             case 'subject-menu': openSubjectMenu(id); break;
             case 'back': go('#/library'); break;
@@ -2321,11 +2325,12 @@ ${it.cloudPath ? (it.blobId
             case 'toggle-done': toggleDone(id); render(); break;
             case 'start-exam': startExam(id); break;
             case 'clear-search': ui.query = ''; render(); break;
-            case 'export': openExportSheet(); break;
-            case 'import': openImportSheet(); break;
+            case 'export': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } openExportSheet(); break;
+            case 'import': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } openImportSheet(); break;
             case 'install': openInstallSheet(); break;
-            case 'server': openServerSheet(); break;
+            case 'server': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } openServerSheet(); break;
             case 'restore': {
+                if (!canManage()) { toast('ده للأدمن بس', 'error'); break; }
                 const h = sheetHead('استرجاع المحتوى القديم') + `
 <div class="st-sheet-body"><p class="st-muted">هترجع المواد والملفات والامتحانات اللي كانت متحمّلة قبل كده، وتتضاف جنب أي حاجة عندك دلوقتي.</p></div>
 <div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="yes">رجّعها</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
@@ -2338,6 +2343,7 @@ ${it.cloudPath ? (it.blobId
                 break;
             }
             case 'wipe': {
+                if (!canManage()) { toast('ده للأدمن بس', 'error'); break; }
                 const h = sheetHead('مسح كل البيانات') + `
 <div class="st-sheet-body"><p class="st-muted">هتتمسح كل المواد والملفات والامتحانات من الجهاز. مش هينفع الرجوع.</p></div>
 <div class="st-sheet-foot"><button class="st-btn st-btn-danger" data-sact="yes">امسح كل حاجة</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
