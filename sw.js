@@ -1,6 +1,6 @@
-const CACHE = 'er-study-v4';
+const CACHE = 'er-study-v5';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './seed.js', './supabase.js', './vendor/supabase.js',
-  './manifest.webmanifest', './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
+  './manifest.json', './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
