@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.5';
+export const APP_VERSION = '3.15.6';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1408,6 +1408,10 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
 
     function cloudBannerHTML() {
         const cfg = cloudCfg();
+        /* أدمن فاتح وضع الطالب: لازم يبقى فيه طريق واضح للرجوع، وإلا أدوات الأدمن تختفي من غير ما يعرف */
+        if (roleAdmin() && studentView()) {
+            return `<div class="st-banner is-view"><span>${icon('eye')} إنت شايف التطبيق بوضع الطالب.</span><button class="st-btn st-btn-soft st-btn-sm" data-act="view-mode" data-mode="admin">رجوع لوضع الأدمن</button></div>`;
+        }
         if (!cfg.enabled || cloudState.user) {
             if (cloudState.error) {
                 return `<div class="st-banner is-warn">${icon('alert')}<span>${esc(cloudState.error)}</span></div>`;
