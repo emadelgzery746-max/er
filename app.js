@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.11.0';
+export const APP_VERSION = '3.11.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1253,7 +1253,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         return `
 <div class="st-section-head"><h3>الحساب</h3></div>
 <div class="st-panel">
-  <p class="st-muted">سجّل دخولك عشان المواد والتقدم ونتايج الامتحانات يتحفظوا على السيرفر ويظهروا على أي جهاز. من غير حساب، التطبيق شغال على الجهاز ده بس.</p>
+  <p class="st-muted">المكتبة بتفتح بعد تسجيل الدخول. دخولك بيحفظ موادك وتقدمك ونتايج امتحاناتك على حسابك، وتلاقيهم على أي جهاز.</p>
   <div class="st-segment" role="tablist">
     <button type="button" class="st-seg" data-act="auth-tab" data-tab="in" aria-selected="${tab === 'in'}">دخول</button>
     <button type="button" class="st-seg" data-act="auth-tab" data-tab="up" aria-selected="${tab === 'up'}">حساب جديد</button>
