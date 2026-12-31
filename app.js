@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.1';
+export const APP_VERSION = '3.14.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2390,6 +2390,12 @@ ${it.cloudPath ? (it.blobId
         video.addEventListener('play', () => {
             if (!it.watched) { it.watched = true; touch(); }
             save({ watched: true, position_seconds: Math.round(video.currentTime || 0) });
+        }, { once: true });
+        /* رجّع الفيديو للمكان اللي وقفت عنده بدل ما يبدأ من الأول */
+        video.addEventListener('loadedmetadata', () => {
+            const p = Number(it.posSeconds) || 0;
+            const d = Number(video.duration) || 0;
+            if (p > 3 && d && p < d - 5) { try { video.currentTime = p; } catch (e) {} }
         }, { once: true });
         video.addEventListener('timeupdate', () => {
             const t = Math.round(video.currentTime || 0);
