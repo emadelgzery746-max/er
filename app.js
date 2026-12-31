@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.3';
+export const APP_VERSION = '3.14.4';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2405,10 +2405,15 @@ ${it.cloudPath ? (it.blobId
             return;
         }
         const total = pdf.numPages;
+        let programmatic = 0;
         const setIdx = (i) => {
             idx = Math.max(0, Math.min(total - 1, i));
             countEl.textContent = (idx + 1) + ' / ' + total;
-            if (pages[idx] && pages[idx].scrollIntoView) { try { pages[idx].scrollIntoView({ block: 'start' }); } catch (e) {} }
+            const c = pages[idx];
+            if (c) {
+                programmatic = Date.now() + 600;
+                try { wrap.scrollTo({ top: c.offsetTop - wrap.offsetTop, behavior: 'smooth' }); } catch (e) { wrap.scrollTop = c.offsetTop - wrap.offsetTop; }
+            }
         };
         async function paint() {
             wrap.innerHTML = '';
@@ -2431,7 +2436,7 @@ ${it.cloudPath ? (it.blobId
         }
         await paint();
         wrap.addEventListener('scroll', () => {
-            if (!pages.length) return;
+            if (!pages.length || Date.now() < programmatic) return;
             const top = wrap.getBoundingClientRect().top + 40;
             let best = 0;
             pages.forEach((c, i) => { if (c.getBoundingClientRect().top <= top) best = i; });
@@ -2563,19 +2568,27 @@ ${it.cloudPath ? (it.blobId
     async function saveLocalCopy(it) {
         if (!it || it.blobId) return;
         if (storage.kind === 'hosted') { toast('ثبّت التطبيق الأول عشان الملف يتحفظ على جهازك', 'error'); return; }
-        let url = cloudPublicUrl(it);
-        if (!url && cloudState.client) { try { url = await cloudState.client.signedUrl(it.cloudPath); } catch (e) {} }
-        if (!url) { toast('مش لاقي الملف على السيرفر', 'error'); return; }
         const entry = { id: it.id, name: it.title || it.name || 'ملف', loaded: 0, total: it.size || 0, percent: 0, state: 'up', kind: 'down', error: '' };
         uploads.unshift(entry);
         paintUploads();
         try {
-            const blob = await fetchBlobWithProgress(url, (loaded, total) => {
+            const onProgress = (loaded, total) => {
                 entry.loaded = loaded;
                 if (total) entry.total = total;
                 entry.percent = entry.total ? Math.min(100, Math.round((loaded / entry.total) * 100)) : 0;
                 paintUploads();
-            });
+            };
+            let blob = null;
+            const pub = cloudPublicUrl(it);
+            if (pub) { try { blob = await fetchBlobWithProgress(pub, onProgress); } catch (e) { blob = null; } }
+            /* الـbucket ممكن يكون خاص: جرّب رابط موقّع */
+            if (!blob && cloudState.client && it.cloudPath) {
+                try {
+                    const signed = await cloudState.client.signedUrl(it.cloudPath);
+                    if (signed) blob = await fetchBlobWithProgress(signed, onProgress);
+                } catch (e) { blob = null; }
+            }
+            if (!blob) { toast('مش لاقي الملف على السيرفر', 'error'); throw new Error('مش لاقي الملف على السيرفر'); }
             const blobId = uid('b');
             await storage.putBlob(blobId, blob);
             it.blobId = blobId;
