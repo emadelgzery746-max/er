@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.12.0';
+export const APP_VERSION = '3.12.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -629,6 +629,10 @@ export function createStudyApp(options) {
             /* a message sent before this account existed is not news to it */
             const mine = meProfile();
             const joinedAt = (mine && mine.joinedAt) || 0;
+            if (Array.isArray(list)) {
+                /* someone else's private message (a warning, a welcome) is not mine to read */
+                list = list.filter(n => !n.userId || n.userId === myUserId());
+            }
             if (Array.isArray(list) && joinedAt) {
                 list = list.filter(n => isMine(n) || (n.userId && n.userId === myUserId()) || (n.at || 0) >= joinedAt - 60000);
             }
