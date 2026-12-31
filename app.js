@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.7';
+export const APP_VERSION = '3.14.8';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2399,7 +2399,7 @@ ${it.cloudPath ? (it.blobId
             pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf/pdf.worker.min.mjs';
             const data = await pdfBytes(it);
             if (!data || !data.length) throw new Error('nofile');
-            pdf = await pdfjs.getDocument({ data }).promise;
+            pdf = await pdfjs.getDocument({ data, disableFontFace: true, isEvalSupported: false }).promise;
         } catch (e) {
             wrap.innerHTML = '<div class="st-preview-empty">' + icon('alert') + '<span>مش قادر أعرض الملف هنا — استخدم «فتح الملف» أو «تنزيل».</span></div>';
             return;
