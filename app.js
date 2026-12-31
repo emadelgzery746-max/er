@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.20';
+export const APP_VERSION = '3.14.21';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -3459,6 +3459,14 @@ ${it.cloudPath ? (it.blobId
         }
     }
     function onKey(e) {
+        /* Enter في خانات الدخول = إرسال */
+        if (e.key === 'Enter') {
+            const ae = document.activeElement;
+            if (ae && String(ae.id || '').indexOf('au-') === 0) {
+                const btn = mount.querySelector('[data-act="auth-submit"]');
+                if (btn) { e.preventDefault(); btn.click(); return; }
+            }
+        }
         if (e.key === 'Escape') {
             const sheet = mount.querySelector('.st-sheet-backdrop');
             if (sheet) { closeSheet(); return; }
