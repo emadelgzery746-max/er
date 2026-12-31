@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.17';
+export const APP_VERSION = '3.14.18';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2703,7 +2703,7 @@ ${it.cloudPath ? (it.blobId
         const count = itemsOf(s.id).length;
         void shareLink({
             title: s.name,
-            text: 'مادة «' + s.name + '» على ER' + (count ? ' — ' + count + ' عنصر' : ''),
+            text: (/^مادة/.test(s.name) ? '«' + s.name + '»' : 'مادة «' + s.name + '»') + ' على ER' + (count ? ' — ' + count + ' عنصر' : ''),
             url: appUrl('#/subject/' + s.id),
         });
     }
@@ -2712,7 +2712,7 @@ ${it.cloudPath ? (it.blobId
         const isExam = it.kind === 'exam';
         void shareLink({
             title: it.title,
-            text: (isExam ? 'امتحان «' + it.title + '»' : '«' + it.title + '»') + (s ? ' — مادة ' + s.name : '') + ' على ER',
+            text: (isExam ? 'امتحان «' + it.title + '»' : '«' + it.title + '»') + (s ? ' — ' + (/^مادة/.test(s.name) ? s.name : 'مادة ' + s.name) : '') + ' على ER',
             url: appUrl(isExam ? '#/exam/' + it.id : '#/subject/' + it.subjectId),
         });
     }
