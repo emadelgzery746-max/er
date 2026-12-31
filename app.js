@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.9';
+export const APP_VERSION = '3.14.10';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2438,7 +2438,11 @@ ${it.cloudPath ? (it.blobId
                 canvas.style.height = Math.floor(vp.height / dpr) + 'px';
                 wrap.appendChild(canvas);
                 pages.push(canvas);
-                await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+                /* الصفحة RTL، و pdf.js بيرسم بالـ ctx.direction الموروث — لازم ltr
+                   وإلا النص بيتقلب وبيتزح مكانه */
+                const ctx2d = canvas.getContext('2d');
+                try { ctx2d.direction = 'ltr'; } catch (e) {}
+                await page.render({ canvasContext: ctx2d, viewport: vp }).promise;
                 if (n === 1) { const l = wrap.querySelector('.st-pdf-load'); if (l) l.remove(); }
                 if (n === 1) setIdx(0);
             }
