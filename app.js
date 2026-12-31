@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.11.1';
+export const APP_VERSION = '3.11.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1269,7 +1269,6 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     ${tab === 'up' ? '' : '<button type="button" class="st-btn st-btn-ghost st-btn-block" data-act="auth-forgot">نسيت كلمة السر؟</button>'}
     ${cloudState.error ? `<p class="st-error">${esc(cloudState.error)}</p>` : ''}
   </div>
-  <p class="st-muted st-small">أول حساب يتعمل في المشروع بيبقى أدمن تلقائيًا، والباقي مشاهدين.</p>
 </div>`;
     }
 
