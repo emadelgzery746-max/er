@@ -833,3 +833,9 @@ body {
 .st-log-row i { margin-inline-start: auto; color: var(--st-muted); font-style: normal; }
 .st-blocked { text-align: center; }
 .st-blocked h3 { display: flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* admin view-mode switch */
+.st-viewmode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px;
+  padding: 10px 12px; border: 1px solid var(--st-line); border-radius: 14px; background: var(--st-surface); font-size: 13px; }
+.st-viewmode > span { display: inline-flex; align-items: center; gap: 6px; }
+.st-viewmode .st-segment { margin: 0; }
