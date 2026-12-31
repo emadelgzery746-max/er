@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.11.5';
+export const APP_VERSION = '3.12.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -324,7 +324,7 @@ export function createStudyApp(options) {
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
-    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0, users: null, actions: [], userBusy: false, blocked: false };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, welcomed: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0, users: null, actions: [], userBusy: false, blocked: false };
     let pendingRecovery = null;
     /* in-app updates: version.json is published with every build */
     const updateState = { available: false, latest: '', checking: false };
@@ -625,7 +625,13 @@ export function createStudyApp(options) {
     async function refreshNotices(silent) {
         if (!cloudState.client || !cloudState.user) { cloudState.notices = []; cloudState.readIds = []; return; }
         try {
-            const list = await withTimeout(cloudState.client.loadNotices(), 15000, 'notices');
+            let list = await withTimeout(cloudState.client.loadNotices(), 15000, 'notices');
+            /* a message sent before this account existed is not news to it */
+            const mine = meProfile();
+            const joinedAt = (mine && mine.joinedAt) || 0;
+            if (Array.isArray(list) && joinedAt) {
+                list = list.filter(n => isMine(n) || (n.userId && n.userId === myUserId()) || (n.at || 0) >= joinedAt - 60000);
+            }
             const reads = await withTimeout(cloudState.client.loadNoticeReads(), 15000, 'reads');
             const before = unreadCount();
             const known = new Set((cloudState.notices || []).map(n => n.id));
@@ -996,6 +1002,10 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             }
             cloudState.blocked = false;
             void cloudState.client.touchMe();
+            if (!cloudState.welcomed) {
+                cloudState.welcomed = true;
+                void cloudState.client.sendWelcome().then(() => refreshNotices(true)).catch(() => {});
+            }
             cloudState.error = '';
             cloudState.syncedAt = nowTs();
             touch();
