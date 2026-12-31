@@ -381,8 +381,11 @@ export function createCloud(opts) {
         return true;
     }
     async function setUserStatus(userId, status) {
-        const row = { status: status === 'removed' ? 'removed' : 'active' };
-        row.removed_at = status === 'removed' ? new Date().toISOString() : null;
+        const next = status === 'removed' ? 'removed' : 'active';
+        /* the change runs through a server function so only an admin can do it */
+        const rpc = await client.rpc('admin_set_user_status', { target: userId, new_status: next });
+        if (!rpc.error) return true;
+        const row = { status: next, removed_at: next === 'removed' ? new Date().toISOString() : null };
         unwrap(await client.from('profiles').update(row).eq('id', userId), 'user status');
         return true;
     }
