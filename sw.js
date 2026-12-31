@@ -1,4 +1,4 @@
-const CACHE = 'er-study-v107';
+const CACHE = 'er-study-v108';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './seed.js', './supabase.js', './vendor/supabase.js', './vendor/pdf/pdf.min.mjs', './vendor/pdf/pdf.worker.min.mjs',
   './manifest.json', './fonts/cairo-arabic.woff2', './fonts/cairo-latin.woff2',
   './icons/icon-192.png', './icons/icon-512.png'];
