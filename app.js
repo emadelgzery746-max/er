@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.18';
+export const APP_VERSION = '3.14.19';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -3424,6 +3424,13 @@ ${it.cloudPath ? (it.blobId
     }
     function onInput(e) {
         const el = e.target;
+        /* خلي الاسم والإيميل محفوظين وانت بتكتب: أي إعادة رسم في النص
+           (مزامنة أو رسالة خطأ) كانت بتفضّي الخانات */
+        if (el && (el.id === 'au-name' || el.id === 'au-email')) {
+            ui.authDraft = Object.assign({}, ui.authDraft || {});
+            if (el.id === 'au-name') ui.authDraft.name = el.value;
+            else ui.authDraft.email = el.value;
+        }
         if (el && el.id === 'st-q') {
             ui.query = el.value;
             const host = mount.querySelector('#st-results');
