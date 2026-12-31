@@ -11,16 +11,17 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.2.0';
+export const APP_VERSION = '3.3.0';
 
 export const SECTIONS = [
-    { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
-    { id: 'summaries', name: 'الملخصات',        short: 'ملخصات',  icon: 'layers' },
-    { id: 'basma',     name: 'مفتاح البصمجة',   short: 'البصمجة', icon: 'key' },
-    { id: 'exams',     name: 'الامتحانات',      short: 'امتحانات',icon: 'clipboard' },
-    { id: 'homework',  name: 'الواجب',          short: 'واجب',    icon: 'pen' },
+    { id: 'lectures',  name: 'المحاضرات',    short: 'محاضرات', icon: 'book' },
+    { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers' },
+    { id: 'basma',     name: 'مفتاح البصمة', short: 'البصمة',  icon: 'key' },
+    { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard' },
 ];
 const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
+/* الأسئلة يجمع امتحانات (section=exams) وبنك الأسئلة (section=homework) */
+const SECTION_ALIAS = { questions: ['exams', 'homework'] };
 
 const KINDS = {
     file: { name: 'ملف', icon: 'file' },
@@ -314,6 +315,7 @@ export function createStudyApp(options) {
         authMode: 'in',
         examFilter: 'all',
         examView: '',
+        qView: '',
         sumView: '',
         authDraft: { name: '', email: '' },
     };
@@ -329,7 +331,8 @@ export function createStudyApp(options) {
     const subjectById = id => data.subjects.find(s => s.id === id) || null;
     const itemById = id => data.items.find(i => i.id === id) || null;
     const examById = id => data.exams.find(e => e.id === id) || null;
-    const itemsOf = (subjectId, section) => data.items.filter(i => i.subjectId === subjectId && (!section || i.section === section));
+    const itemsOf = (subjectId, section) => data.items.filter(i => i.subjectId === subjectId && (!section ||
+        (SECTION_ALIAS[section] ? SECTION_ALIAS[section].includes(i.section) : i.section === section)));
     const examOfItem = it => (it && it.examId ? examById(it.examId) : null);
 
     function subjectProgress(subjectId) {
@@ -1022,18 +1025,23 @@ export function createStudyApp(options) {
         if (!s) { return `<div class="st-empty"><h3>المادة مش موجودة</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع للمكتبة</button></div>`; }
         const p = subjectProgress(s.id);
         const all = itemsOf(s.id, ui.tab);
-        /* الامتحانات: شاشة اختيار أولًا — امتحانات الأجزاء أو الامتحانات الشاملة */
-        const examView = ui.tab === 'exams' ? (ui.examView || '') : '';
-        const partExams = all.filter(it => !!examPartId(it));
-        const fullExams = all.filter(it => !examPartId(it));
+        /* الأسئلة: شاشة اختيار بثلاثة أقسام */
+        const qView = ui.tab === 'questions' ? (ui.qView || '') : '';
+        const examItems = itemsOf(s.id, 'exams');
+        const bankItems = itemsOf(s.id, 'homework');
+        const partExams = examItems.filter(it => !!examPartId(it));
+        const fullExams = examItems.filter(it => !examPartId(it));
         const sumView = ui.tab === 'summaries' ? (ui.sumView || '') : '';
         const sumDocs = all.filter(it => sumSub(it) === 'sum');
         const sumBasma = all.filter(it => sumSub(it) === 'basma');
         let list = all;
-        if (ui.tab === 'exams') list = examView === 'part' ? partExams : examView === 'full' ? fullExams : [];
+        if (ui.tab === 'questions') list = qView === 'part' ? partExams : qView === 'full' ? fullExams : qView === 'bank' ? bankItems : [];
         else if (ui.tab === 'summaries') list = sumView === 'sum' ? sumDocs : sumView === 'basma' ? sumBasma : [];
         const section = SECTION[ui.tab];
-        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : (ui.tab === 'summaries' ? (ui.sumView === 'basma' ? 'إضافة PDF بصمة' : 'إضافة PDF ملخص') : 'إضافة عنصر'));
+        const addLabel = ui.tab === 'questions'
+            ? (ui.qView === 'bank' ? 'بنك أسئلة جديد' : 'امتحان جديد')
+            : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف'
+            : (ui.tab === 'summaries' ? (ui.sumView === 'basma' ? 'إضافة PDF بصمة' : 'إضافة PDF ملخص') : 'إضافة عنصر'));
         return `
 <div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
@@ -1050,7 +1058,7 @@ export function createStudyApp(options) {
 </div>
 <div class="st-section-head">
   <h3>${section.name}</h3>
-  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
+  ${canManage() && !(ui.tab === 'questions' && !qView) ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab === 'questions' ? (qView === 'bank' ? 'homework' : 'exams') : ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
 </div>
 ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   <button class="st-choice-card" data-act="sum-view" data-view="sum">
@@ -1069,24 +1077,28 @@ ${ui.tab === 'summaries' && sumView ? `<div class="st-exam-viewbar">
   <strong>${sumView === 'sum' ? 'الملخصات' : 'مفتاح البصمة (PDF)'}</strong>
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمة' : 'الملخصات'}</button>
 </div>` : ''}
-${ui.tab === 'exams' && !examView ? `<div class="st-exam-choice">
-  <button class="st-choice-card" data-act="exam-view" data-view="part">
+${ui.tab === 'questions' && !qView ? `<div class="st-exam-choice">
+  <button class="st-choice-card" data-act="q-view" data-view="part">
     <span class="st-choice-ico">${icon('layers')}</span>
     <span class="st-choice-body"><strong>امتحانات الأجزاء</strong><small>امتحان لكل جزء لوحده · ${partExams.length}</small></span>
     <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
   </button>
-  <button class="st-choice-card" data-act="exam-view" data-view="full">
+  <button class="st-choice-card" data-act="q-view" data-view="full">
     <span class="st-choice-ico">${icon('clipboard')}</span>
     <span class="st-choice-body"><strong>امتحانات شاملة</strong><small>على كل محتوى المادة · ${fullExams.length}</small></span>
     <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
   </button>
+  <button class="st-choice-card" data-act="q-view" data-view="bank">
+    <span class="st-choice-ico">${icon('pen')}</span>
+    <span class="st-choice-body"><strong>أسئلة متنوعة</strong><small>بنك أسئلة شامل بمستويات مختلفة · ${bankItems.length}</small></span>
+    <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
+  </button>
 </div>` : ''}
-${ui.tab === 'exams' && examView ? `<div class="st-exam-viewbar">
-  <button class="st-btn st-btn-ghost st-btn-sm" data-act="exam-view-back">${icon('back')} رجوع للاختيار</button>
-  <strong>${examView === 'part' ? 'امتحانات الأجزاء' : 'امتحانات شاملة'}</strong>
-  <button class="st-btn st-btn-ghost st-btn-sm" data-act="exam-view" data-view="${examView === 'part' ? 'full' : 'part'}">${examView === 'part' ? 'الشاملة' : 'الأجزاء'}</button>
+${ui.tab === 'questions' && qView ? `<div class="st-exam-viewbar">
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="q-view-back">${icon('back')} رجوع للاختيار</button>
+  <strong>${qView === 'part' ? 'امتحانات الأجزاء' : qView === 'full' ? 'امتحانات شاملة' : 'أسئلة متنوعة'}</strong>
 </div>` : ''}
-${(ui.tab === 'exams' && !examView) || (ui.tab === 'summaries' && !sumView) ? '' : `<div class="st-list">
+${(ui.tab === 'questions' && !qView) || (ui.tab === 'summaries' && !sumView) ? '' : `<div class="st-list">
   ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
 </div>`}`;
     }
@@ -1096,14 +1108,13 @@ ${(ui.tab === 'exams' && !examView) || (ui.tab === 'summaries' && !sumView) ? ''
             lectures: 'ضيف محاضرة PDF أو صورة أو فيديو، أو لينك محاضرة أونلاين.',
             summaries: 'الملخصات PDF بس — ارفع أي عدد من ملفات PDF، وكل ملف بيظهر باسمه ويتفتح من جوه التطبيق.',
             basma: 'مفتاح البصمجة: ارفع فيديوهات البصمة (أهم النقاط) أو ملفات أو نص — الفيديو بيشتغل من جوه التطبيق.',
-            exams: 'ضيف امتحان تفاعلي جديد، أو ارفع امتحان جاهز بصيغة JSON.',
-            homework: 'الواجب هنا امتحان تفاعلي كمان: سؤال ورا سؤال مع تصحيح فوري.',
+            questions: 'اختار نوع الأسئلة من فوق: امتحانات أجزاء، امتحانات شاملة، أو بنك أسئلة متنوع.',
         };
         return `<div class="st-empty st-empty-sm">
   <div class="st-empty-art">${emptyArt()}</div>
   <h3>${sec.name} لسه فاضية</h3>
   <p>${hints[tab] || ''}</p>
-  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab}">${icon('plus')} إضافة أول عنصر</button>` : ''}
+  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab === 'questions' ? (ui.qView === 'bank' ? 'homework' : 'exams') : tab}">${icon('plus')} إضافة أول عنصر</button>` : ''}
 </div>`;
     }
     /* exams are either tied to one lecture ("جزء") or cover everything ("شامل") */
@@ -2423,10 +2434,10 @@ ${it.cloudPath ? (it.blobId
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
-            case 'exam-view': ui.examView = t.dataset.view || 'part'; render(); break;
+            case 'q-view': ui.qView = t.dataset.view || 'part'; render(); break;
             case 'sum-view': ui.sumView = t.dataset.view || 'sum'; render(); break;
             case 'sum-view-back': ui.sumView = ''; render(); break;
-            case 'exam-view-back': ui.examView = ''; render(); break;
+            case 'q-view-back': ui.qView = ''; render(); break;
             case 'update-now': void applyUpdate(); break;
             case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id + '/lectures'); break;
