@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.7';
+export const APP_VERSION = '3.9.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -323,7 +323,7 @@ export function createStudyApp(options) {
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
-    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0 };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0, users: null, actions: [], userBusy: false, blocked: false };
     let pendingRecovery = null;
     /* in-app updates: version.json is published with every build */
     const updateState = { available: false, latest: '', checking: false };
@@ -686,6 +686,133 @@ export function createStudyApp(options) {
             return d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
         } catch (e) { return ''; }
     }
+    /* ---------- admin: users ---------- */
+    function meProfile() { return (cloudState.profiles || []).find(p => cloudState.user && p.id === cloudState.user.id) || null; }
+    function isRemoved() {
+        const p = meProfile();
+        return !!(p && p.status === 'removed');
+    }
+    function whenShort(ts) {
+        if (!ts) return 'لسه';
+        try {
+            const d = new Date(ts);
+            const diff = Date.now() - ts;
+            if (diff < 3600e3) return 'من ' + Math.max(1, Math.round(diff / 60000)) + ' دقيقة';
+            if (diff < 86400e3) return 'من ' + Math.round(diff / 3600e3) + ' ساعة';
+            return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+        } catch (e) { return ''; }
+    }
+    async function refreshUsers() {
+        if (!cloudState.client || !isAdmin()) return;
+        try {
+            const [users, acts] = await Promise.all([
+                withTimeout(cloudState.client.loadUsers(), 15000, 'users'),
+                withTimeout(cloudState.client.loadActions(), 15000, 'actions'),
+            ]);
+            if (users) cloudState.users = users;
+            cloudState.actions = acts || [];
+            render();
+        } catch (e) { /* migration not run yet */ }
+    }
+    function blockedHTML() {
+        return `<div class="st-panel st-blocked">
+  <h3>${icon('alert')} حسابك متوقف</h3>
+  <p class="st-muted">الحساب ده اتقفل ومش بيقدر يقرأ أي محتوى في التطبيق. لو ده حصل بالغلط، كلّم أدمن المكتبة.</p>
+  <button class="st-btn st-btn-soft" data-act="cloud-signout">تسجيل خروج</button>
+</div>`;
+    }
+    function usersHTML() {
+        if (!isAdmin()) return libraryHTML();
+        const list = cloudState.users || (cloudState.profiles || []);
+        const total = list.length;
+        const removed = list.filter(u => u.status === 'removed').length;
+        const rows = list.map(u => `
+<div class="st-user" data-id="${esc(u.id)}">
+  <button class="st-user-main" data-act="user-open" data-id="${esc(u.id)}">
+    <span class="st-user-name">${esc(u.name || 'بدون اسم')}${u.status === 'removed' ? ' <b class="st-user-off">متشال</b>' : ''}</span>
+    <span class="st-user-mail">${esc(u.email || '')}</span>
+    <span class="st-user-meta">${u.role === 'admin' ? 'أدمن · ' : ''}اتسجل ${esc(whenShort(u.joinedAt))} · آخر ظهور ${esc(whenShort(u.lastSeen))}</span>
+  </button>
+  ${u.role === 'admin' ? '' : `<div class="st-user-acts">
+    <button class="st-btn st-btn-soft st-btn-sm" data-act="user-warn" data-id="${esc(u.id)}">تحذير</button>
+    ${u.status === 'removed'
+        ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="user-restore" data-id="${esc(u.id)}">رجّعه</button>`
+        : `<button class="st-btn st-btn-ghost st-btn-sm" data-act="user-remove" data-id="${esc(u.id)}">إزالة</button>`}
+  </div>`}
+</div>`).join('');
+        const acts = (cloudState.actions || []).slice(0, 12).map(a => {
+            const u = list.find(x => x.id === a.userId);
+            return `<div class="st-log-row"><span>${a.kind === 'warn' ? 'تحذير' : a.kind === 'remove' ? 'إزالة' : 'رجوع'}</span><b>${esc(u ? (u.name || u.email) : (a.userId || '').slice(0, 8))}</b><i>${esc(whenShort(a.at))}</i></div>`;
+        }).join('');
+        return `<div class="st-section-head"><h3>المستخدمين</h3><span class="st-chip">${total}</span></div>
+<div class="st-user-stats">
+  <div><b>${total}</b><span>إجمالي المسجلين</span></div>
+  <div><b>${total - removed}</b><span>شغالين</span></div>
+  <div><b>${removed}</b><span>متشالين</span></div>
+</div>
+<div class="st-user-list">${rows || '<p class="st-muted">مفيش مستخدمين لسه.</p>'}</div>
+${acts ? `<div class="st-section-head"><h3>السجل</h3></div><div class="st-log">${acts}</div>` : ''}`;
+    }
+    function openUserWarn(id) {
+        const u = (cloudState.users || []).find(x => x.id === id) || {};
+        openSheet(sheetHead('تحذير لـ ' + (u.name || u.email || 'مستخدم'), 'هيوصل في شاشة الرسايل') + `
+<div class="st-sheet-body">
+  <textarea id="warn-text" class="st-input st-textarea" rows="3" placeholder="اكتب نص التحذير">${esc(cloudState.warnDraft || '')}</textarea>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="warn-send" data-id="${esc(id)}">ابعت التحذير</button>
+  <button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button>
+</div>`, {
+            onAction(act, el) {
+                if (act === 'close') { closeSheet(); return; }
+                if (act === 'warn-send') {
+                    const t = mount.querySelector('#warn-text');
+                    const text = t ? t.value.trim() : '';
+                    if (!text) { toast('اكتب نص التحذير', 'error'); return; }
+                    closeSheet();
+                    sendWarn(id, text);
+                }
+            },
+        });
+    }
+    function sendWarn(id, text) {
+        if (!isAdmin()) return;
+        push(() => cloudState.client.sendWarning(id, text)
+            .then(() => cloudState.client.logAction('warn', id, text))
+            .then(() => { toast('التحذير اتبعت'); return refreshUsers(); })
+            .catch(e => { toast('مش قادر أبعت التحذير: ' + (e.message || ''), 'error'); }));
+    }
+    function openUserRemove(id) {
+        const u = (cloudState.users || []).find(x => x.id === id) || {};
+        openSheet(sheetHead('إزالة ' + (u.name || u.email || 'مستخدم') + ' من البرنامج', 'الخطوة دي بتقفل حسابه') + `
+<div class="st-sheet-body">
+  <p class="st-muted">هيتقفل حسابه ومش هيقدر يدخل ولا يقرأ أي محتوى، حتى لو معاه اللينك. تقدر ترجّعه في أي وقت.</p>
+  <p class="st-error">متأكد؟ دوس «إزالة نهائي» تاني.</p>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="remove-yes" data-id="${esc(id)}">إزالة نهائي</button>
+  <button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button>
+</div>`, {
+            onAction(act) {
+                if (act === 'close') { closeSheet(); return; }
+                if (act === 'remove-yes') { closeSheet(); removeUser(id); }
+            },
+        });
+    }
+    function removeUser(id) {
+        if (!isAdmin()) return;
+        push(() => cloudState.client.setUserStatus(id, 'removed')
+            .then(() => cloudState.client.logAction('remove', id, ''))
+            .then(() => { toast('المستخدم اتشال'); return refreshUsers(); })
+            .catch(e => { toast('مش قادر أشيل المستخدم: ' + (e.message || ''), 'error'); }));
+    }
+    function restoreUser(id) {
+        if (!isAdmin()) return;
+        push(() => cloudState.client.setUserStatus(id, 'active')
+            .then(() => cloudState.client.logAction('restore', id, ''))
+            .then(() => { toast('المستخدم رجع'); return refreshUsers(); })
+            .catch(e => { toast('مش قادر أرجّعه: ' + (e.message || ''), 'error'); }));
+    }
     function dismissedIds() { return Array.isArray(data.settings.dismissedNotices) ? data.settings.dismissedNotices : []; }
     function dismissNotice(id) {
         const d = dismissedIds();
@@ -837,6 +964,14 @@ ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">$
             cloudState.profiles = doc.profiles;
             const mine = doc.profiles.find(x => x.id === cloudState.user.id);
             cloudState.role = mine ? mine.role : 'viewer';
+            if (mine && mine.status === 'removed') {
+                cloudState.blocked = true;
+                data.subjects = []; data.items = []; data.exams = []; data.attempts = [];
+                touch(); render();
+                return false;
+            }
+            cloudState.blocked = false;
+            void cloudState.client.touchMe();
             cloudState.error = '';
             cloudState.syncedAt = nowTs();
             touch();
@@ -1173,6 +1308,7 @@ ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">$
         }
         else if (head === 'stats') { ui.screen = 'stats'; }
         else if (head === 'account') { ui.screen = 'account'; }
+        else if (head === 'users') { ui.screen = isAdmin() ? 'users' : 'library'; if (isAdmin()) setTimeout(() => { void refreshUsers(); }, 200); }
         else if (head === 'notices') { ui.screen = 'notices'; setTimeout(() => { markAllRead(); render(); }, 400); }
         else { ui.screen = 'library'; }
         render();
@@ -1184,6 +1320,7 @@ ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">$
         if (ui.screen === 'stats') return '#/stats';
         if (ui.screen === 'account') return '#/account';
         if (ui.screen === 'notices') return '#/notices';
+        if (ui.screen === 'users') return '#/users';
         return '#/library';
     }
 
@@ -1236,13 +1373,15 @@ ${cloudBannerHTML()}${muteRow}${permCard}${compose}<div class="st-notice-list">$
         const main = app.querySelector('.st-main');
         if (!main) return;
         let html = '';
-        if (ui.screen === 'subject') html = subjectHTML(ui.subjectId);
+        if (cloudState.blocked) html = blockedHTML();
+        else if (ui.screen === 'subject') html = subjectHTML(ui.subjectId);
         else if (ui.screen === 'exam') html = examScreenHTML();
         else if (ui.screen === 'search') html = searchHTML();
         else if (ui.screen === 'settings') html = settingsHTML();
         else if (ui.screen === 'stats') html = statsHTML();
         else if (ui.screen === 'account') html = accountHTML();
         else if (ui.screen === 'notices') html = noticesHTML();
+        else if (ui.screen === 'users') html = usersHTML();
         else html = libraryHTML();
         main.innerHTML = updateBannerHTML() + '<div class="st-screen" data-screen="' + ui.screen + '">' + html + '</div>';
         app.querySelectorAll('.st-nav-btn').forEach(b => {
@@ -1596,6 +1735,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
     <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
+  ${isAdmin() ? `<button class="st-btn st-btn-soft" data-act="nav" data-screen="users">${icon('user')} المستخدمين</button>` : ''}
   <button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>
   <button class="st-btn st-btn-soft" data-act="notif-on">${icon('bell')} تشغيل الإشعارات</button>
   <button class="st-btn st-btn-soft" data-act="notif-mute">${icon('bell')} ${notifMuted() ? 'رجّع الإشعارات' : 'اكتم الإشعارات'}</button>
@@ -2807,6 +2947,10 @@ ${it.cloudPath ? (it.blobId
             case 'notice-send': sendNotice(); break;
             case 'notif-on': void askNotifications(); break;
             case 'notif-mute': toggleMute(); break;
+            case 'user-open': openUserWarn(t.dataset.id); break;
+            case 'user-warn': openUserWarn(t.dataset.id); break;
+            case 'user-remove': openUserRemove(t.dataset.id); break;
+            case 'user-restore': restoreUser(t.dataset.id); break;
             case 'notice-hide': dismissNotice(t.dataset.id); break;
             case 'notice-del': deleteNotice(t.dataset.id); break;
             case 'q-view': ui.qView = t.dataset.view || 'part'; render(); break;
