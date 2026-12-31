@@ -759,3 +759,10 @@ body {
 .st-choice-go { color: var(--st-muted); opacity: .5; display: inline-flex; }
 .st-exam-viewbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .st-exam-viewbar strong { flex: 1; font-size: 13px; color: var(--st-muted); font-weight: 700; }
+
+/* private / public switch and badge */
+.st-item-tag.is-priv { background: #fde8e8; color: #b42318; }
+.st-vis-row { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 12px;
+  padding: 11px 13px; border-radius: 12px; border: 1px dashed var(--st-line-strong, var(--st-line));
+  background: var(--st-surface-2); color: var(--st-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.st-vis-row b { color: var(--st-muted); font-size: 12px; }
