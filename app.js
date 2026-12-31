@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.5.0';
+export const APP_VERSION = '3.5.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1087,13 +1087,13 @@ ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   </button>
   <button class="st-choice-card" data-act="sum-view" data-view="basma">
     <span class="st-choice-ico">${icon('key')}</span>
-    <span class="st-choice-body"><strong>مفتاح البصمة (PDF)</strong><small>ملفات PDF للبصمة · ${sumBasma.length}</small></span>
+    <span class="st-choice-body"><strong>البصمة</strong><small>ملفات PDF للبصمة · ${sumBasma.length}</small></span>
     <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
   </button>
 </div>` : ''}
 ${ui.tab === 'summaries' && sumView ? `<div class="st-exam-viewbar">
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view-back">${icon('back')} رجوع</button>
-  <strong>${sumView === 'sum' ? 'الملخصات' : 'مفتاح البصمة (PDF)'}</strong>
+  <strong>${sumView === 'sum' ? 'الملخصات' : 'البصمة'}</strong>
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمة' : 'الملخصات'}</button>
 </div>` : ''}
 ${ui.tab === 'questions' && !qView ? `<div class="st-exam-choice">
