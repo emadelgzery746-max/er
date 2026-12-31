@@ -2524,6 +2524,8 @@ ${it.cloudPath ? (it.blobId
     /* ---------- boot ---------- */
     async function checkUpdate(manual) {
         if (updateState.checking) return;
+        /* the hosted File has no service worker to swap, so it never self-updates */
+        if (mode === 'hosted') { if (manual) toast('التحديث بيوصل لوحده في النسخة المثبتة', 'error'); return; }
         updateState.checking = true;
         try {
             const res = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
