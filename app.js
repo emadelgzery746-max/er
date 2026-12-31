@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.9.2';
+export const APP_VERSION = '3.9.3';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1764,10 +1764,11 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
         const users = cloudState.users || cloudState.profiles || [];
         const removed = users.filter(u => u.status === 'removed').length;
         const privateCount = (data.items || []).filter(i => isPrivate(i)).length + (data.subjects || []).filter(x => isPrivate(x)).length;
+        const tools = isAdmin();
         return `
-<div class="st-section-head"><h3>${icon('key')} إعدادات الأدمن</h3></div>
+<div class="st-section-head"><h3>${icon('key')} ${tools ? 'إعدادات الأدمن' : 'وضع العرض'}</h3></div>
 <div class="st-admin-grid">
-  <button class="st-admin-tile" data-act="nav" data-screen="users">
+  ${tools ? `<button class="st-admin-tile" data-act="nav" data-screen="users">
     <b>${icon('user')} المستخدمين</b>
     <span>${users.length} مسجل · ${removed} متشال</span>
   </button>
@@ -1778,7 +1779,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
   <button class="st-admin-tile" data-act="nav" data-screen="library">
     <b>${icon('folder')} المحتوى</b>
     <span>${(data.subjects || []).length} مادة · ${(data.items || []).length} عنصر · ${privateCount} خاص</span>
-  </button>
+  </button>` : ''}
   <div class="st-admin-tile is-static">
     <b>${icon('eye')} وضع العرض</b>
     <div class="st-segment" role="tablist">
