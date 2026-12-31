@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.3.0';
+export const APP_VERSION = '3.4.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',    short: 'محاضرات', icon: 'book' },
@@ -331,7 +331,13 @@ export function createStudyApp(options) {
     const subjectById = id => data.subjects.find(s => s.id === id) || null;
     const itemById = id => data.items.find(i => i.id === id) || null;
     const examById = id => data.exams.find(e => e.id === id) || null;
-    const itemsOf = (subjectId, section) => data.items.filter(i => i.subjectId === subjectId && (!section ||
+    const isPrivate = x => !!x && x.vis === 'private';
+    /* a viewer only ever sees public items inside public subjects */
+    const visibleSubjects = () => (cloudState.user && !isAdmin()) ? data.subjects.filter(s => !isPrivate(s)) : data.subjects;
+    const visibleItems = () => (cloudState.user && !isAdmin())
+        ? data.items.filter(i => !isPrivate(i) && !isPrivate(subjectById(i.subjectId)))
+        : data.items;
+    const itemsOf = (subjectId, section) => visibleItems().filter(i => i.subjectId === subjectId && (!section ||
         (SECTION_ALIAS[section] ? SECTION_ALIAS[section].includes(i.section) : i.section === section)));
     const examOfItem = it => (it && it.examId ? examById(it.examId) : null);
 
@@ -764,7 +770,7 @@ export function createStudyApp(options) {
 </div>
 <div class="st-section-head"><h3>تقدمك في كل مادة</h3></div>
 <div class="st-panel">
-  ${data.subjects.length ? data.subjects.map(s => {
+  ${visibleSubjects().length ? visibleSubjects().map(s => {
             const p = subjectProgress(s.id);
             return `<div class="st-progress-row">
     <div class="st-progress-head"><span>${esc(s.name)}</span><b>${p.percent}%</b></div>
@@ -995,7 +1001,7 @@ export function createStudyApp(options) {
   </div>
 </section>
 <div class="st-grid">
-  ${data.subjects.map(subjectCard).join('')}
+  ${visibleSubjects().map(subjectCard).join('')}
   ${canManage() ? `<button class="st-card st-card-add" data-act="add-subject">
     <span class="st-card-add-inner">${icon('plus')}<span>مادة جديدة</span></span>
   </button>` : ''}
@@ -1003,6 +1009,7 @@ export function createStudyApp(options) {
     }
     function subjectCard(s) {
         const p = subjectProgress(s.id);
+        const priv = isPrivate(s) ? '<span class="st-item-tag is-priv">خاص</span>' : '';
         const color = s.color || '#0f766e';
         return `
 <div class="st-card st-subject" style="--c:${esc(color)}">
@@ -1011,7 +1018,7 @@ export function createStudyApp(options) {
       <span class="st-chip">${icon(s.icon || 'book')}</span>
       <span class="st-card-pct">${p.percent}%</span>
     </span>
-    <span class="st-card-name">${esc(s.name)}</span>
+    <span class="st-card-name">${esc(s.name)}${priv}</span>
     <span class="st-card-meta">${p.total} عنصر · خلصت ${p.done}</span>
     <span class="st-bar"><i style="width:${p.percent}%"></i></span>
   </button>
@@ -1168,7 +1175,7 @@ ${(ui.tab === 'questions' && !qView) || (ui.tab === 'summaries' && !sumView) ? '
   <button class="st-item-main" data-act="open-item" data-id="${it.id}">
     <span class="st-item-ico" style="color:${color}">${icon(ico)}</span>
     <span class="st-item-text">
-      <span class="st-item-title">${esc(it.title)}${k === 'exam' ? `<span class="st-item-tag${examPartId(it) ? '' : ' is-full'}">${esc(examPartLabel(it))}</span>` : ''}</span>
+      <span class="st-item-title">${esc(it.title)}${k === 'exam' ? `<span class="st-item-tag${examPartId(it) ? '' : ' is-full'}">${esc(examPartLabel(it))}</span>` : ''}${isPrivate(it) ? '<span class="st-item-tag is-priv">خاص</span>' : ''}</span>
       <span class="st-item-meta">${esc(meta)}</span>
     </span>
   </button>
@@ -1628,10 +1635,28 @@ ${it.cloudPath ? (it.blobId
                 if (act === 'save-local') { void saveLocalCopy(it); return; }
                 if (act === 'open-file') { void openFile(it, true); return; }
                 if (act === 'download') { void downloadFile(it); return; }
+                if (act === 'toggle-vis') {
+                    if (!canManage()) return;
+                    updateItem(it.id, { vis: isPrivate(it) ? 'public' : 'private' });
+                    closeSheet(); render();
+                    toast(isPrivate(it) ? 'بقى عام' : 'بقى خاص — يظهر لك بس');
+                    return;
+                }
             },
             after(panel) {
                 if (totalPages) paintPage(panel);
                 else if (kind === 'file') void paintPreview(panel.querySelector('#st-preview'), it);
+                if (canManage()) {
+                    const host = panel.querySelector('.st-sheet-body');
+                    if (host) {
+                        const row = document.createElement('button');
+                        row.type = 'button';
+                        row.className = 'st-vis-row';
+                        row.setAttribute('data-sact', 'toggle-vis');
+                        row.innerHTML = '<span>' + (isPrivate(it) ? 'خاص — يظهر لك بس' : 'عام — يظهر للمشاهدين') + '</span><b>' + (isPrivate(it) ? 'خاص' : 'عام') + '</b>';
+                        host.appendChild(row);
+                    }
+                }
             },
         });
     }
@@ -1849,12 +1874,20 @@ ${it.cloudPath ? (it.blobId
         const html = sheetHead(s.name, 'خيارات المادة') + `
 <div class="st-sheet-body st-menu">
   <button class="st-menu-item" data-sact="edit">${icon('edit')} إعادة التسمية والأيقونة</button>
+  <button class="st-menu-item" data-sact="toggle-vis">${icon('key')} ${isPrivate(s) ? 'خليها عامة' : 'خليها خاصة (تظهر لك بس)'}</button>
   <button class="st-menu-item st-danger" data-sact="delete">${icon('trash')} حذف المادة وكل عناصرها</button>
 </div>`;
         openSheet(html, {
             onAction(act) {
                 if (act === 'close') return closeSheet();
                 if (act === 'edit') { closeSheet(); setTimeout(() => openSubjectSheet(s), 120); return; }
+                if (act === 'toggle-vis') {
+                    if (!canManage()) return;
+                    updateSubject(s.id, { vis: isPrivate(s) ? 'public' : 'private' });
+                    closeSheet(); render();
+                    toast(isPrivate(s) ? 'المادة بقت عامة' : 'المادة بقت خاصة — تظهر لك بس');
+                    return;
+                }
                 if (act === 'delete') {
                     closeSheet();
                     const h = sheetHead('حذف المادة') + `
