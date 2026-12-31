@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.6.2';
+export const APP_VERSION = '3.7.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -316,6 +316,7 @@ export function createStudyApp(options) {
         examFilter: 'all',
         examView: '',
         qView: '',
+        doneView: false,
         sumView: '',
         authDraft: { name: '', email: '' },
     };
@@ -870,7 +871,7 @@ export function createStudyApp(options) {
             ui.tab = SECTION[parts[2]] ? parts[2] : '';
             /* every entry into a section starts at its first level: no memory of
                the last sub-choice (البصمجة / امتحانات الأجزاء ...) */
-            ui.qView = ''; ui.sumView = '';
+            ui.qView = ''; ui.sumView = ''; ui.doneView = false;
         } else if (head === 'search') { ui.screen = 'search'; }
         else if (head === 'settings') { ui.screen = 'settings'; }
         else if (head === 'exam' && parts[1]) {
@@ -1050,7 +1051,7 @@ export function createStudyApp(options) {
   ${SECTIONS.map(sec => `<button class="st-section-row" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="false">
     <span class="st-section-ico">${icon(sec.icon)}</span>
     <span class="st-section-name">${esc(sec.name)}</span>
-    <b class="st-section-count">${countIn(s.id, sec.id)}</b>
+    <b class="st-section-count">${(() => { const l = itemsOf(s.id, sec.id); const d = l.filter(i => i.done).length; return (l.length - d) + (d ? ' ✓' + d : ''); })()}</b>
     <span class="st-section-chev">${icon('back', 'st-ico-flip')}</span>
   </button>`).join('')}
 </div>`;
@@ -1120,9 +1121,19 @@ ${ui.tab === 'questions' && qView ? `<div class="st-exam-viewbar">
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="q-view-back">${icon('back')} رجوع</button>
   <strong>${qView === 'part' ? 'امتحانات الأجزاء' : qView === 'full' ? 'امتحانات شاملة' : 'أسئلة متنوعة'}</strong>
 </div>` : ''}
-${showList ? `<div class="st-list">
-  ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
-</div>` : ''}`;
+${showList ? (() => {
+  const doneList = list.filter(it => it.done);
+  const openList = list.filter(it => !it.done);
+  const viewList = ui.doneView ? doneList : openList;
+  return `${list.length ? `<div class="st-done-bar">
+    <button class="st-done-chip${ui.doneView ? ' is-on' : ''}" data-act="done-view" data-view="${ui.doneView ? 'open' : 'done'}">
+      ${icon('check')} تمت ${doneList.length}${ui.doneView ? ' — رجوع للمتبقي' : ' · متبقي ' + openList.length}
+    </button>
+  </div>` : ''}
+<div class="st-list">
+  ${viewList.length ? viewList.map(itemRow).join('') : `<div class="st-empty st-empty-sm"><div class="st-empty-art">${emptyArt()}</div><h3>${ui.doneView ? 'مفيش حاجة معلّمة تمت لسه' : 'كل حاجة هنا خلصت'}</h3><p>${ui.doneView ? 'لما تعلّم على عنصر «تمت» هتلاقيه هنا.' : 'افتح «تمت» لو عايز ترجع حاجة للقائمة.'}</p></div>`}
+</div>`;
+})() : ''}`;
     }
 
     function emptySectionHTML(tab) {
@@ -2496,6 +2507,7 @@ ${it.cloudPath ? (it.blobId
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
+            case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
             case 'q-view': ui.qView = t.dataset.view || 'part'; render(); break;
             case 'sum-view': ui.sumView = t.dataset.view || 'sum'; render(); break;
             case 'sum-view-back': ui.sumView = ''; render(); break;
