@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.4';
+export const APP_VERSION = '3.8.5';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -608,13 +608,49 @@ export function createStudyApp(options) {
             const list = await withTimeout(cloudState.client.loadNotices(), 15000, 'notices');
             const reads = await withTimeout(cloudState.client.loadNoticeReads(), 15000, 'reads');
             const before = unreadCount();
+            const known = new Set((cloudState.notices || []).map(n => n.id));
+            const fresh = (Array.isArray(list) ? list : []).filter(n => !known.has(n.id) && (reads || []).indexOf(n.id) < 0);
             cloudState.notices = Array.isArray(list) ? list : [];
             cloudState.readIds = Array.isArray(reads) ? reads : [];
             cloudState.noticesAt = nowTs();
+            if (silent && known.size) fresh.slice(0, 3).forEach(n => { void systemNotice(n.title, n.body, n.id); });
             if (!silent) render();
             else if (unreadCount() !== before) render();
             if (unreadCount() > before && !silent) notifyLocal();
         } catch (e) { /* server without the notices tables yet */ }
+    }
+    function notifState() {
+        try { return ('Notification' in window) ? Notification.permission : 'unsupported'; } catch (e) { return 'unsupported'; }
+    }
+    async function systemNotice(title, body, id) {
+        try {
+            if (notifState() !== 'granted') return false;
+            const reg = await navigator.serviceWorker.ready;
+            if (!reg || !reg.showNotification) return false;
+            await reg.showNotification(title || 'ER', {
+                body: body || '',
+                icon: './icons/icon-192.png',
+                badge: './icons/icon-192.png',
+                tag: 'er-notice-' + (id || Date.now()),
+                data: { url: './#/notices' },
+            });
+            return true;
+        } catch (e) { return false; }
+    }
+    async function askNotifications() {
+        try {
+            data.settings.notifAsked = true; touch();
+            if (!('Notification' in window)) { toast('المتصفح ده مش بيدعم الإشعارات', 'error'); return; }
+            let perm = Notification.permission;
+            if (perm === 'default') perm = await Notification.requestPermission();
+            if (perm === 'granted') {
+                toast('الإشعارات اتشغلت');
+                void systemNotice('ER', 'تمام — أول ما ينزل محتوى جديد أو رسالة هتلاقي إشعار هنا.', 'welcome-' + Date.now());
+            } else if (perm === 'denied') {
+                toast('الإشعارات مقفولة من إعدادات المتصفح', 'error');
+            }
+            render();
+        } catch (e) { toast('مش قادر أشغّل الإشعارات', 'error'); }
     }
     function notifyLocal() {
         try {
@@ -650,6 +686,15 @@ export function createStudyApp(options) {
   <button class="st-btn st-btn-primary st-btn-block" data-act="notice-send" ${cloudState.noticeBusy ? 'disabled' : ''}>${cloudState.noticeBusy ? 'بيبعت…' : 'إرسال لكل الطلاب'}</button>
   <p class="st-muted st-small">الرسالة بتوصل لكل اللي مسجلين في التطبيق، وتفضل محفوظة في شاشة الرسايل.</p>
 </div>` : '';
+        const perm = notifState();
+        const permCard = (perm === 'unsupported') ? '' : (perm === 'granted' ? '' : `
+<div class="st-panel st-perm">
+  <b>${icon('bell')} إشعارات الموبايل</b>
+  <p class="st-muted st-small">${perm === 'denied'
+      ? 'الإشعارات مقفولة من إعدادات المتصفح. افتح إعدادات الموقع في المتصفح وفعّل الإشعارات، أو دوس الزرار تحت لو ظهرلك طلب تاني.'
+      : 'شغّل الإشعارات عشان يوصلك إشعار في شريط الموبايل أول ما ينزل محتوى جديد أو رسالة.'}</p>
+  <button class="st-btn st-btn-soft st-btn-block" data-act="notif-on">تشغيل الإشعارات</button>
+</div>`);
         const rows = list.length ? list.map(n => `
 <div class="st-notice${(cloudState.readIds || []).indexOf(n.id) < 0 ? ' is-new' : ''}" data-id="${esc(n.id)}">
   <div class="st-notice-head">
@@ -661,7 +706,7 @@ export function createStudyApp(options) {
   ${admin ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-del" data-id="${esc(n.id)}">مسح</button>` : ''}
 </div>`).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'ابعت أول رسالة من الفوق وهتظهر هنا وعند كل الطلاب.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
         return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>${list.length ? `<span class="st-chip">${list.length}</span>` : ''}</div>
-${cloudBannerHTML()}${compose}<div class="st-notice-list">${rows}</div>`;
+${cloudBannerHTML()}${permCard}${compose}<div class="st-notice-list">${rows}</div>`;
     }
     function sendNotice() {
         if (!cloudState.client || !isAdmin() || cloudState.noticeBusy) return;
@@ -1525,6 +1570,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
   </div>
   ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
   <button class="st-btn st-btn-soft" data-act="check-update">${icon('download')} تحقق من التحديث</button>
+  <button class="st-btn st-btn-soft" data-act="notif-on">${icon('bell')} تشغيل الإشعارات</button>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
   <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>` : ''}
 </div>`;
@@ -2730,6 +2776,7 @@ ${it.cloudPath ? (it.blobId
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
             case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
             case 'notice-send': sendNotice(); break;
+            case 'notif-on': void askNotifications(); break;
             case 'notice-del': deleteNotice(t.dataset.id); break;
             case 'q-view': ui.qView = t.dataset.view || 'part'; render(); break;
             case 'sum-view': ui.sumView = t.dataset.view || 'sum'; render(); break;
@@ -3102,7 +3149,7 @@ ${it.cloudPath ? (it.blobId
         /* the cloud connects after the app is on screen, so a slow or missing
            server never keeps the app from opening */
         window.addEventListener('online', retryCloudNow);
-        setInterval(() => { if (!document.hidden) void refreshNotices(true); }, 60000);
+        setInterval(() => { void refreshNotices(true); }, 60000);
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) return;
             if (!cloudState.ready || cloudState.offline || !cloudState.user) retryCloudNow();
