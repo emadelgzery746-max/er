@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.0.0';
+export const APP_VERSION = '3.1.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -313,6 +313,7 @@ export function createStudyApp(options) {
         authTab: 'in',
         authMode: 'in',
         examFilter: 'all',
+        examView: '',
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
@@ -1020,8 +1021,13 @@ export function createStudyApp(options) {
         if (!s) { return `<div class="st-empty"><h3>المادة مش موجودة</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع للمكتبة</button></div>`; }
         const p = subjectProgress(s.id);
         const all = itemsOf(s.id, ui.tab);
-        const filter = ui.tab === 'exams' ? (ui.examFilter || 'all') : 'all';
-        const list = filter === 'all' ? all : all.filter(it => filter === 'part' ? !!examPartId(it) : !examPartId(it));
+        /* الامتحانات: شاشة اختيار أولًا — امتحانات الأجزاء أو الامتحانات الشاملة */
+        const examView = ui.tab === 'exams' ? (ui.examView || '') : '';
+        const partExams = all.filter(it => !!examPartId(it));
+        const fullExams = all.filter(it => !examPartId(it));
+        const list = ui.tab === 'exams'
+            ? (examView === 'part' ? partExams : examView === 'full' ? fullExams : [])
+            : all;
         const section = SECTION[ui.tab];
         const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف' : (ui.tab === 'summaries' ? 'إضافة PDF' : 'إضافة عنصر'));
         return `
@@ -1042,14 +1048,26 @@ export function createStudyApp(options) {
   <h3>${section.name}</h3>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
 </div>
-${ui.tab === 'exams' ? `<div class="st-exam-filter" role="tablist">
-  <button data-act="exam-filter" data-filter="all" aria-pressed="${filter === 'all'}">الكل ${all.length}</button>
-  <button data-act="exam-filter" data-filter="part" aria-pressed="${filter === 'part'}">امتحانات أجزاء ${all.filter(it => !!examPartId(it)).length}</button>
-  <button data-act="exam-filter" data-filter="full" aria-pressed="${filter === 'full'}">شاملة ${all.filter(it => !examPartId(it)).length}</button>
+${ui.tab === 'exams' && !examView ? `<div class="st-exam-choice">
+  <button class="st-choice-card" data-act="exam-view" data-view="part">
+    <span class="st-choice-ico">${icon('layers')}</span>
+    <span class="st-choice-body"><strong>امتحانات الأجزاء</strong><small>امتحان لكل جزء لوحده · ${partExams.length}</small></span>
+    <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
+  </button>
+  <button class="st-choice-card" data-act="exam-view" data-view="full">
+    <span class="st-choice-ico">${icon('clipboard')}</span>
+    <span class="st-choice-body"><strong>امتحانات شاملة</strong><small>على كل محتوى المادة · ${fullExams.length}</small></span>
+    <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
+  </button>
 </div>` : ''}
-<div class="st-list">
+${ui.tab === 'exams' && examView ? `<div class="st-exam-viewbar">
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="exam-view-back">${icon('back')} رجوع للاختيار</button>
+  <strong>${examView === 'part' ? 'امتحانات الأجزاء' : 'امتحانات شاملة'}</strong>
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="exam-view" data-view="${examView === 'part' ? 'full' : 'part'}">${examView === 'part' ? 'الشاملة' : 'الأجزاء'}</button>
+</div>` : ''}
+${ui.tab === 'exams' && !examView ? '' : `<div class="st-list">
   ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
-</div>`;
+</div>`}`;
     }
     function emptySectionHTML(tab) {
         const sec = SECTION[tab];
@@ -2381,7 +2399,8 @@ ${it.cloudPath ? (it.blobId
             case 'auth-submit': void authSubmit(); break;
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
-            case 'exam-filter': ui.examFilter = t.dataset.filter || 'all'; render(); break;
+            case 'exam-view': ui.examView = t.dataset.view || 'part'; render(); break;
+            case 'exam-view-back': ui.examView = ''; render(); break;
             case 'update-now': void applyUpdate(); break;
             case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id + '/lectures'); break;
