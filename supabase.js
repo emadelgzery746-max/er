@@ -337,7 +337,7 @@ export function createCloud(opts) {
     /* ---------- notices: content alerts + admin messages ---------- */
     async function loadNotices(limit) {
         const res = await client.from('notices')
-            .select('id,kind,title,body,subject_id,item_id,created_at,created_by')
+            .select('id,kind,title,body,subject_id,item_id,created_at,created_by,user_id')
             .order('created_at', { ascending: false })
             .limit(limit || 200);
         if (res.error) return [];
@@ -346,7 +346,12 @@ export function createCloud(opts) {
             subjectId: n.subject_id || null, itemId: n.item_id || null,
             at: Date.parse(n.created_at) || 0,
             createdBy: n.created_by || null,
+            userId: n.user_id || null,
         }));
+    }
+    async function sendWelcome() {
+        try { await client.rpc('send_welcome'); } catch (e) {}
+        return true;
     }
     async function loadNoticeReads() {
         const res = await client.from('notice_reads').select('notice_id');
@@ -497,7 +502,7 @@ export function createCloud(opts) {
         detectVisibility,
         loadSnapshot,
         upsertSubject, deleteSubject, upsertItem, deleteItem,
-        loadNotices, loadNoticeReads, markNoticesRead, addNotice, deleteNotice,
+        loadNotices, sendWelcome, loadNoticeReads, markNoticesRead, addNotice, deleteNotice,
     loadUsers, touchMe, sendWarning, setUserStatus, logAction, loadActions, userProgress,
     saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
         get userId() { return me ? me.id : null; },
