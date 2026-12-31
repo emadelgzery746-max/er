@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.27';
+export const APP_VERSION = '3.15.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -357,6 +357,67 @@ export function createStudyApp(options) {
     }
     function overallProgress() {
         return { total: data.items.length, done: data.items.filter(i => i.done).length, percent: pct(data.items.filter(i => i.done).length, data.items.length) };
+    }
+
+    /* ---------- إحصائيات: تقدّم بالكلام، أضعف جزء، أيام متواصلة، ترتيب المواد ---------- */
+    const SECTION_WORD = {
+        lectures: ['محاضرة', 'محاضرات'],
+        summaries: ['ملخص', 'ملخصات'],
+        basma: ['بصمة', 'بصمات'],
+        questions: ['سؤال', 'أسئلة'],
+    };
+    function sectionProgress(subjectId) {
+        return SECTIONS.map(sec => {
+            const list = itemsOf(subjectId, sec.id);
+            const done = list.filter(i => i.done).length;
+            return { id: sec.id, name: sec.name, short: sec.short, total: list.length, done, percent: pct(done, list.length) };
+        });
+    }
+    function sectionWords(subjectId, maxParts) {
+        const parts = sectionProgress(subjectId).filter(x => x.total > 0).map(x => {
+            const w = SECTION_WORD[x.id] || ['عنصر', 'عناصر'];
+            return 'خلصت ' + x.done + ' من ' + x.total + ' ' + (x.total === 1 ? w[0] : w[1]);
+        });
+        const list = maxParts ? parts.slice(0, maxParts) : parts;
+        if (maxParts && parts.length > maxParts) list.push('+' + (parts.length - maxParts));
+        return list;
+    }
+    const dayKey = d => {
+        const p = n => (n < 10 ? '0' : '') + n;
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    };
+    function studyDayKeys() {
+        const keys = new Set();
+        const add = ts => { const d = new Date(Number(ts) || 0); if (d.getTime()) keys.add(dayKey(d)); };
+        (data.attempts || []).forEach(a => add(a.at));
+        data.items.forEach(i => { if (i.doneAt) add(i.doneAt); if (i.watchedAt) add(i.watchedAt); });
+        return keys;
+    }
+    function studyStreak() {
+        const keys = studyDayKeys();
+        const DAY = 86400000;
+        let cur = new Date();
+        if (!keys.has(dayKey(cur))) {
+            cur = new Date(cur.getTime() - DAY);
+            if (!keys.has(dayKey(cur))) return 0;
+        }
+        let n = 0;
+        while (keys.has(dayKey(cur))) { n++; cur = new Date(cur.getTime() - DAY); }
+        return n;
+    }
+    function weakestSection() {
+        let worst = null;
+        visibleSubjects().forEach(s => sectionProgress(s.id).forEach(sp => {
+            if (!sp.total) return;
+            if (!worst || sp.percent < worst.percent) worst = { percent: sp.percent, short: sp.short, name: sp.name, subject: s.name, done: sp.done, total: sp.total };
+        }));
+        return worst;
+    }
+    function subjectRanking() {
+        return visibleSubjects()
+            .map(s => ({ s, p: subjectProgress(s.id) }))
+            .filter(x => x.p.total > 0)
+            .sort((a, b) => a.p.percent - b.p.percent);
     }
     function countIn(subjectId, section) { return itemsOf(subjectId, section).length; }
 
@@ -1321,9 +1382,12 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         const attempts = data.attempts || [];
         const vids = data.items.filter(i => i.fileKind === 'video');
         const watched = vids.filter(i => i.watched || i.done);
-        const done = data.items.filter(i => i.done).length;
         const avg = attempts.length ? Math.round(attempts.reduce((a, b) => a + (Number(b.percent) || 0), 0) / attempts.length) : 0;
         const byItem = id => itemById(id);
+        const streak = studyStreak();
+        const worst = weakestSection();
+        const rank = subjectRanking();
+        const subs = visibleSubjects();
         return `
 <div class="st-section-head"><h3>إحصائياتك</h3></div>
 <div class="st-panel">
@@ -1335,16 +1399,41 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
   </div>
   <p class="st-muted st-small">${cloudState.user ? 'الإحصائيات دي محفوظة على حسابك وبتظهر على أي جهاز.' : 'الإحصائيات دي على الجهاز ده بس. سجّل دخولك عشان تتحفظ على حسابك.'}</p>
 </div>
+<div class="st-section-head"><h3>بصّة سريعة</h3></div>
+<div class="st-panel">
+  <div class="st-mini-grid">
+    <div class="st-mini">
+      <span>${icon('spark')} أيام على التوالي</span>
+      <b>${streak} ${streak === 1 ? 'يوم' : 'أيام'}</b>
+      <small>${streak ? 'كمّل كده عشان السلسلة متتقطعش' : 'ابدأ النهاردة وخلّي السلسلة تبدأ'}</small>
+    </div>
+    <div class="st-mini">
+      <span>${icon('target')} أضعف جزء</span>
+      <b>${worst ? esc(worst.short) + ' · ' + worst.percent + '%' : 'مفيش بيانات'}</b>
+      <small>${worst ? 'في ' + esc(worst.subject) + ' — خلصت ' + worst.done + ' من ' + worst.total : 'زوّد عناصر عشان أعرف أقولك إيه أضعف حاجة'}</small>
+    </div>
+  </div>
+</div>
 <div class="st-section-head"><h3>تقدمك في كل مادة</h3></div>
 <div class="st-panel">
-  ${visibleSubjects().length ? visibleSubjects().map(s => {
+  ${subs.length ? subs.map(s => {
             const p = subjectProgress(s.id);
+            const words = sectionWords(s.id);
             return `<div class="st-progress-row">
     <div class="st-progress-head"><span>${esc(s.name)}</span><b>${p.percent}%</b></div>
     <span class="st-bar"><i style="width:${p.percent}%"></i></span>
-    <p class="st-muted st-small">${p.total} عنصر · خلصت ${p.done}</p>
+    <p class="st-muted st-small">${words.length ? words.join(' · ') : 'لسه مفيش عناصر في المادة دي'}</p>
   </div>`;
         }).join('') : '<p class="st-muted">مفيش مواد لسه.</p>'}
+</div>
+<div class="st-section-head"><h3>ترتيب المواد — إيه اللي محتاج شغل</h3></div>
+<div class="st-panel">
+  ${rank.length ? rank.map((x, i) => `<div class="st-rank-row${i === 0 && x.p.percent < 100 ? ' is-worst' : ''}">
+    <span class="st-rank-num">${i + 1}</span>
+    <span class="st-rank-name">${esc(x.s.name)}</span>
+    <span class="st-rank-pct">${x.p.percent}%</span>
+    ${i === 0 && x.p.percent < 100 ? '<span class="st-item-tag is-priv">محتاجة شغل</span>' : ''}
+  </div>`).join('') : '<p class="st-muted">لسه مفيش مواد فيها عناصر.</p>'}
 </div>
 <div class="st-section-head"><h3>آخر الامتحانات</h3></div>
 <div class="st-panel">
@@ -1636,7 +1725,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
       <span class="st-card-pct">${p.percent}%</span>
     </span>
     <span class="st-card-name">${esc(s.name)}${priv}</span>
-    <span class="st-card-meta">${p.total} عنصر · خلصت ${p.done}</span>
+    <span class="st-card-meta">${p.total ? sectionWords(s.id, 1).join(' · ') : 'لسه فاضية'}</span>
     <span class="st-bar"><i style="width:${p.percent}%"></i></span>
   </button>
   ${canManage() ? `<button type="button" class="st-card-more" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات ${esc(s.name)}">${icon('dots')}</button>` : ''}
@@ -1667,7 +1756,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
       <span class="st-section-name">${esc(sec.name)}</span>
       ${sec.desc ? `<span class="st-section-desc">${esc(sec.desc)}</span>` : ''}
     </span>
-    <b class="st-section-count">${(() => { const l = itemsOf(s.id, sec.id); const d = l.filter(i => i.done).length; return (l.length - d) + (d ? ' ✓' + d : ''); })()}</b>
+    <b class="st-section-count">${(() => { const l = itemsOf(s.id, sec.id); const d = l.filter(i => i.done).length; return l.length ? 'خلصت ' + d + ' من ' + l.length : 'فاضية'; })()}</b>
     <span class="st-section-chev">${icon('back', 'st-ico-flip')}</span>
   </button>`).join('')}
 </div>`;
