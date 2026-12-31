@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.7.2';
+export const APP_VERSION = '3.8.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -124,6 +124,8 @@ const ICONS = {
     alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17.5h.01"/>',
     install: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
     cloud: '<path d="M17.5 19a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 11.3 3.4 3.4 0 0 0 7 19z"/>',
+    bell: '<path d="M18 15.5V11a6 6 0 1 0-12 0v4.5L4.5 18h15z"/><path d="M10 21h4"/>',
+    send: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5z"/>',
     user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
 };
 function icon(name, cls) {
@@ -321,7 +323,7 @@ export function createStudyApp(options) {
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
-    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false, notices: [], readIds: [], noticeBusy: false, noticesAt: 0 };
     let pendingRecovery = null;
     /* in-app updates: version.json is published with every build */
     const updateState = { available: false, latest: '', checking: false };
@@ -418,7 +420,24 @@ export function createStudyApp(options) {
         }
         data.items.push(it); touch();
         pushItem(it);
+        noticeNewContent(it);
         return it;
+    }
+    /* a new public item in a public subject tells every student about it */
+    function noticeNewContent(it) {
+        try {
+            if (!cloudState.client || !cloudState.user || !isAdmin() || it.seeded) return;
+            if (it.vis === 'private') return;
+            const s = subjectById(it.subjectId);
+            if (!s || s.vis === 'private') return;
+            const label = (SECTION[it.section] && SECTION[it.section].label) || '';
+            const body = [s.name, label].filter(Boolean).join(' · ');
+            push(() => cloudState.client.addNotice({
+                kind: 'content',
+                title: 'تم إضافة محتوى جديد: ' + (it.title || 'عنصر جديد'),
+                body, subjectId: it.subjectId, itemId: it.id,
+            }).then(() => refreshNotices(true)).catch(() => {}));
+        } catch (e) {}
     }
     function pushItem(it) {
         const ex = it.examId ? examById(it.examId) : null;
@@ -578,6 +597,91 @@ export function createStudyApp(options) {
        or touches the backend; the server refuses those writes anyway */
     function canManage() { return !cloudState.user || isAdmin(); }
 
+    /* ---------- notices ---------- */
+    function unreadCount() {
+        const read = cloudState.readIds || [];
+        return (cloudState.notices || []).filter(n => read.indexOf(n.id) < 0).length;
+    }
+    async function refreshNotices(silent) {
+        if (!cloudState.client || !cloudState.user) { cloudState.notices = []; cloudState.readIds = []; return; }
+        try {
+            const list = await withTimeout(cloudState.client.loadNotices(), 15000, 'notices');
+            const reads = await withTimeout(cloudState.client.loadNoticeReads(), 15000, 'reads');
+            const before = unreadCount();
+            cloudState.notices = Array.isArray(list) ? list : [];
+            cloudState.readIds = Array.isArray(reads) ? reads : [];
+            cloudState.noticesAt = nowTs();
+            if (!silent) render();
+            else if (unreadCount() !== before) render();
+            if (unreadCount() > before && !silent) notifyLocal();
+        } catch (e) { /* server without the notices tables yet */ }
+    }
+    function notifyLocal() {
+        try {
+            if (!('Notification' in window) || Notification.permission !== 'granted') return;
+            const n = (cloudState.notices || []).find(x => (cloudState.readIds || []).indexOf(x.id) < 0);
+            if (!n) return;
+            new Notification(n.title || 'ER', { body: n.body || '', icon: './icons/icon-192.png' });
+        } catch (e) {}
+    }
+    function markAllRead() {
+        const unread = (cloudState.notices || []).filter(n => (cloudState.readIds || []).indexOf(n.id) < 0);
+        if (!unread.length) return;
+        const ids = unread.map(n => n.id);
+        cloudState.readIds = (cloudState.readIds || []).concat(ids);
+        push(() => cloudState.client.markNoticesRead(ids));
+    }
+    function noticeWhen(ts) {
+        try {
+            const d = new Date(ts || Date.now());
+            return d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+        } catch (e) { return ''; }
+    }
+    function noticesHTML() {
+        const list = cloudState.notices || [];
+        const admin = isAdmin();
+        const compose = admin ? `
+<div class="st-panel st-compose">
+  <h3>${icon('send')} رسالة لكل الطلاب</h3>
+  <label class="st-label" for="nt-title">العنوان</label>
+  <input id="nt-title" class="st-input" type="text" placeholder="مثلاً: امتحان الأسبوع الجاي">
+  <label class="st-label" for="nt-body">النص</label>
+  <textarea id="nt-body" class="st-input st-textarea" rows="3" placeholder="اكتب الرسالة اللي عايز توصّل لكل الطلاب"></textarea>
+  <button class="st-btn st-btn-primary st-btn-block" data-act="notice-send" ${cloudState.noticeBusy ? 'disabled' : ''}>${cloudState.noticeBusy ? 'بيبعت…' : 'إرسال لكل الطلاب'}</button>
+  <p class="st-muted st-small">الرسالة بتوصل لكل اللي مسجلين في التطبيق، وتفضل محفوظة في شاشة الرسايل.</p>
+</div>` : '';
+        const rows = list.length ? list.map(n => `
+<div class="st-notice${(cloudState.readIds || []).indexOf(n.id) < 0 ? ' is-new' : ''}" data-id="${esc(n.id)}">
+  <div class="st-notice-head">
+    <span class="st-notice-kind${n.kind === 'content' ? ' is-content' : ''}">${n.kind === 'content' ? 'محتوى جديد' : 'رسالة'}</span>
+    <span class="st-notice-when">${esc(noticeWhen(n.at))}</span>
+  </div>
+  <b class="st-notice-title">${esc(n.title)}</b>
+  ${n.body ? `<p class="st-notice-body">${esc(n.body)}</p>` : ''}
+  ${admin ? `<button class="st-btn st-btn-ghost st-btn-sm" data-act="notice-del" data-id="${esc(n.id)}">مسح</button>` : ''}
+</div>`).join('') : `<div class="st-empty"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش رسايل لسه</h3><p>${admin ? 'ابعت أول رسالة من الفوق وهتظهر هنا وعند كل الطلاب.' : 'لما الأدمن يبعت رسالة أو يضيف محتوى جديد هتلاقيه هنا.'}</p></div>`;
+        return `<div class="st-section-head"><h3>الرسايل والإشعارات</h3>${list.length ? `<span class="st-chip">${list.length}</span>` : ''}</div>
+${cloudBannerHTML()}${compose}<div class="st-notice-list">${rows}</div>`;
+    }
+    function sendNotice() {
+        if (!cloudState.client || !isAdmin() || cloudState.noticeBusy) return;
+        const t = mount.querySelector('#nt-title');
+        const b = mount.querySelector('#nt-body');
+        const title = t ? t.value.trim() : '';
+        const body = b ? b.value.trim() : '';
+        if (!title) { toast('اكتب عنوان الرسالة', 'error'); return; }
+        cloudState.noticeBusy = true; render();
+        push(() => cloudState.client.addNotice({ kind: 'broadcast', title, body })
+            .then(() => { cloudState.noticeBusy = false; toast('الرسالة اتبعتت لكل الطلاب'); return refreshNotices(false); })
+            .catch(e => { cloudState.noticeBusy = false; cloudState.error = 'مش قادر أبعت الرسالة: ' + (e.message || ''); render(); }));
+    }
+    function deleteNotice(id) {
+        if (!isAdmin()) return;
+        push(() => cloudState.client.deleteNotice(id)
+            .then(() => { cloudState.notices = (cloudState.notices || []).filter(n => n.id !== id); render(); })
+            .catch(e => { cloudState.error = 'مش قادر أمسح الرسالة: ' + (e.message || ''); render(); }));
+    }
+
     let cloudRetryTimer = 0;
     let cloudRetryDelay = 0;
     function scheduleCloudRetry() {
@@ -665,6 +769,7 @@ export function createStudyApp(options) {
             cloudState.syncedAt = nowTs();
             touch();
             render();
+            void refreshNotices(true);
             return true;
         } catch (e) {
             cloudState.error = 'مش قادر أجيب البيانات من السيرفر: ' + (e.message || '');
@@ -996,6 +1101,7 @@ export function createStudyApp(options) {
         }
         else if (head === 'stats') { ui.screen = 'stats'; }
         else if (head === 'account') { ui.screen = 'account'; }
+        else if (head === 'notices') { ui.screen = 'notices'; setTimeout(() => { markAllRead(); render(); }, 400); }
         else { ui.screen = 'library'; }
         render();
     }
@@ -1005,6 +1111,7 @@ export function createStudyApp(options) {
         if (ui.screen === 'settings') return '#/settings';
         if (ui.screen === 'stats') return '#/stats';
         if (ui.screen === 'account') return '#/account';
+        if (ui.screen === 'notices') return '#/notices';
         return '#/library';
     }
 
@@ -1025,6 +1132,7 @@ export function createStudyApp(options) {
       </div>
       <div class="st-top-actions">
         <span class="st-save-badge" data-state=""></span>
+        <button class="st-icon-btn st-bell" data-act="nav" data-screen="notices" aria-label="الرسايل والإشعارات">${icon('bell')}${unreadCount() ? `<span class="st-bell-dot">${unreadCount() > 9 ? '9+' : unreadCount()}</span>` : ''}</button>
         <button class="st-icon-btn" data-act="theme" aria-label="تبديل الوضع">${data.settings.theme === 'dark' ? icon('sun') : icon('moon')}</button>
         <button class="st-icon-btn" data-act="settings" aria-label="الإعدادات">${icon('settings')}</button>
       </div>
@@ -1067,6 +1175,7 @@ export function createStudyApp(options) {
         else if (ui.screen === 'settings') html = settingsHTML();
         else if (ui.screen === 'stats') html = statsHTML();
         else if (ui.screen === 'account') html = accountHTML();
+        else if (ui.screen === 'notices') html = noticesHTML();
         else html = libraryHTML();
         main.innerHTML = updateBannerHTML() + '<div class="st-screen" data-screen="' + ui.screen + '">' + html + '</div>';
         app.querySelectorAll('.st-nav-btn').forEach(b => {
@@ -2619,6 +2728,8 @@ ${it.cloudPath ? (it.blobId
             case 'cloud-signout': void cloudSignOut(); break;
             case 'cloud-refresh': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void pullCloud(); break;
             case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
+            case 'notice-send': sendNotice(); break;
+            case 'notice-del': deleteNotice(t.dataset.id); break;
             case 'q-view': ui.qView = t.dataset.view || 'part'; render(); break;
             case 'sum-view': ui.sumView = t.dataset.view || 'sum'; render(); break;
             case 'sum-view-back': ui.sumView = ''; render(); break;
@@ -2990,9 +3101,11 @@ ${it.cloudPath ? (it.blobId
         /* the cloud connects after the app is on screen, so a slow or missing
            server never keeps the app from opening */
         window.addEventListener('online', retryCloudNow);
+        setInterval(() => { if (!document.hidden) void refreshNotices(true); }, 60000);
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) return;
             if (!cloudState.ready || cloudState.offline || !cloudState.user) retryCloudNow();
+            else void refreshNotices(true);
         });
         setTimeout(() => { void checkUpdate(false); }, 5000);
         setInterval(() => { void checkUpdate(false); }, 10 * 60 * 1000);
