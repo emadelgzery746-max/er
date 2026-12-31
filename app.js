@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.0';
+export const APP_VERSION = '3.15.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -412,6 +412,39 @@ export function createStudyApp(options) {
             if (!worst || sp.percent < worst.percent) worst = { percent: sp.percent, short: sp.short, name: sp.name, subject: s.name, done: sp.done, total: sp.total };
         }));
         return worst;
+    }
+    /* ---------- هدف الأسبوع + حاجات واقفة + كمّل منين + نتايج الامتحانات ---------- */
+    const goalKey = () => 'er.goal.' + (myUserId() || 'local');
+    function getGoal() { try { const v = Number(localStorage.getItem(goalKey())); return v > 0 ? v : 0; } catch (e) { return 0; } }
+    function setGoal(n) { try { if (Number(n) > 0) localStorage.setItem(goalKey(), String(Math.round(Number(n)))); else localStorage.removeItem(goalKey()); } catch (e) {} }
+    function weekStartTs() {
+        const d = new Date();
+        const diff = (d.getDay() + 1) % 7; /* الأسبوع يبدأ السبت */
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate() - diff).getTime();
+    }
+    function weeklyLecturesDone() {
+        const start = weekStartTs();
+        return data.items.filter(i => i.section === 'lectures' && i.doneAt && Number(i.doneAt) >= start).length;
+    }
+    function stuckItems() {
+        return data.items
+            .filter(i => !i.done && (i.openedAt || i.watched || Number(i.posSeconds) > 0))
+            .sort((a, b) => (Number(b.openedAt) || 0) - (Number(a.openedAt) || 0))
+            .slice(0, 5);
+    }
+    function lastOpenedItem() {
+        const list = data.items.filter(i => i.openedAt && !i.done);
+        if (!list.length) return null;
+        return list.sort((a, b) => Number(b.openedAt) - Number(a.openedAt))[0];
+    }
+    function examResults() {
+        return data.items.filter(i => i.kind === 'exam').map(it => {
+            const rows = (data.attempts || []).filter(a => a.itemId === it.id);
+            if (!rows.length) return null;
+            const last = rows.reduce((x, y) => (Number(y.at) > Number(x.at) ? y : x));
+            const best = rows.reduce((x, y) => (Number(y.percent) > Number(x.percent) ? y : x));
+            return { it, last, best, count: rows.length };
+        }).filter(Boolean);
     }
     function subjectRanking() {
         return visibleSubjects()
@@ -1399,6 +1432,29 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
   </div>
   <p class="st-muted st-small">${cloudState.user ? 'الإحصائيات دي محفوظة على حسابك وبتظهر على أي جهاز.' : 'الإحصائيات دي على الجهاز ده بس. سجّل دخولك عشان تتحفظ على حسابك.'}</p>
 </div>
+<div class="st-section-head"><h3>هدف الأسبوع</h3></div>
+<div class="st-panel">
+  ${(() => {
+            const goal = getGoal();
+            const done = weeklyLecturesDone();
+            if (!goal) {
+                return `<div class="st-goal-row">
+    <div class="st-goal-text"><b>لسه محددتش هدف</b><small>لو حابب، حدد كام محاضرة تحب تخلصها في الأسبوع.</small></div>
+    <button class="st-btn st-btn-soft st-btn-sm" data-act="goal-set">حدد هدفك</button>
+  </div>`;
+            }
+            const left = Math.max(0, goal - done);
+            const pctGoal = Math.min(100, Math.round((done / goal) * 100));
+            return `<div class="st-goal-row">
+    <div class="st-goal-text">
+      <b>${done} من ${goal} محاضرة</b>
+      <small>${left ? 'فاضل ' + left + ' محاضرة عشان تخلص هدفك' : 'خلصت هدف الأسبوع 👏'}</small>
+    </div>
+    <button class="st-btn st-btn-ghost st-btn-sm" data-act="goal-set">تعديل</button>
+  </div>
+  <span class="st-bar"><i style="width:${pctGoal}%"></i></span>`;
+        })()}
+</div>
 <div class="st-section-head"><h3>بصّة سريعة</h3></div>
 <div class="st-panel">
   <div class="st-mini-grid">
@@ -1435,15 +1491,34 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     ${i === 0 && x.p.percent < 100 ? '<span class="st-item-tag is-priv">محتاجة شغل</span>' : ''}
   </div>`).join('') : '<p class="st-muted">لسه مفيش مواد فيها عناصر.</p>'}
 </div>
-<div class="st-section-head"><h3>آخر الامتحانات</h3></div>
+<div class="st-section-head"><h3>حاجات واقفة — بدأتها ومسيبتها</h3></div>
 <div class="st-panel">
-  ${attempts.length ? attempts.slice(0, 12).map(a => {
-            const it = byItem(a.itemId);
-            return `<div class="st-row-between st-attempt">
-    <div><strong>${esc(it ? it.title : 'امتحان')}</strong><p class="st-muted st-small">${esc(fmtTime(a.at))}</p></div>
-    <span class="st-attempt-pct">${a.percent}%</span>
+  ${(() => {
+            const stuck = stuckItems();
+            if (!stuck.length) return '<p class="st-muted">مفيش حاجة واقفة. تمام كده.</p>';
+            return stuck.map(it => {
+                const s2 = subjectById(it.subjectId);
+                return `<div class="st-stuck-row">
+    <div class="st-stuck-text"><strong>${esc(it.title)}</strong><small>${esc(s2 ? s2.name : '')} · ${esc((SECTION[it.section] || {}).name || '')}</small></div>
+    <button class="st-btn st-btn-soft st-btn-sm" data-act="open-item" data-id="${it.id}">روح لها</button>
   </div>`;
-        }).join('') : '<p class="st-muted">لسه مفيش امتحانات متسجلة.</p>'}
+            }).join('');
+        })()}
+</div>
+<div class="st-section-head"><h3>نتايج الامتحانات — آخر نتيجة وأحسن نتيجة</h3></div>
+<div class="st-panel">
+  ${(() => {
+            const res = examResults();
+            if (!res.length) return '<p class="st-muted">لسه مفيش امتحانات متسجلة.</p>';
+            return `<div class="st-exam-table">
+    <div class="st-exam-table-head"><span>الامتحان</span><span>آخر نتيجة</span><span>أحسن نتيجة</span></div>
+    ${res.map(r => `<div class="st-exam-table-row">
+      <span class="st-exam-name">${esc(r.it.title)}<small>${r.count} محاولة</small></span>
+      <span class="st-exam-cell">${r.last.percent}%<small>${esc(fmtTime(r.last.at))}</small></span>
+      <span class="st-exam-cell is-best">${r.best.percent}%</span>
+    </div>`).join('')}
+  </div>`;
+        })()}
 </div>`;
     }
 
@@ -1678,7 +1753,21 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     function libraryHTML() {
         const o = overallProgress();
         if (!data.subjects.length) {
-            return cloudBannerHTML() + `
+            const resume = lastOpenedItem();
+        const resumeHTML = resume ? (() => {
+            const rs = subjectById(resume.subjectId);
+            return `
+<button class="st-resume" data-act="open-item" data-id="${resume.id}">
+  <span class="st-resume-ico">${icon('play', 'st-ico-flip')}</span>
+  <span class="st-resume-text">
+    <span class="st-resume-label">كمّل منين ما وقفت</span>
+    <strong>${esc(resume.title)}</strong>
+    <small>${esc(rs ? rs.name : '')} · ${esc((SECTION[resume.section] || {}).name || '')}</small>
+  </span>
+  <span class="st-resume-go">${icon('back', 'st-ico-flip')}</span>
+</button>`;
+        })() : '';
+        return cloudBannerHTML() + `
 <section class="st-hero">
   <div class="st-hero-text">
     <p class="st-eyebrow">${icon('spark')} مكتبتك الشخصية</p>
@@ -1706,6 +1795,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     <span class="st-ring-num">${o.percent}<small>%</small></span>
   </div>
 </section>
+${resumeHTML}
 <div class="st-grid">
   ${visibleSubjects().map(subjectCard).join('')}
   ${canManage() ? `<button class="st-card st-card-add" data-act="add-subject">
@@ -2297,6 +2387,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
     /* ---------- item sheet ---------- */
     function openItemSheet(itemId) {
         const it = withSeed(itemById(itemId)); if (!it) return;
+        if (!it.done) { it.openedAt = nowTs(); touch(); }
         const s = subjectById(it.subjectId);
         const kind = it.kind;
         let body = '';
@@ -2831,6 +2922,33 @@ ${it.cloudPath ? (it.blobId
             url: appUrl(isExam ? '#/exam/' + it.id : '#/subject/' + it.subjectId),
         });
     }
+    function openGoalSheet() {
+        const cur = getGoal();
+        openSheet(sheetHead('هدف الأسبوع', 'كام محاضرة تحب تخلصها في الأسبوع؟') + `
+<div class="st-sheet-body">
+  <div class="st-goal-opts">
+    ${[3, 5, 7].map(n => `<button class="st-goal-opt${cur === n ? ' is-on' : ''}" data-sact="goal-pick" data-n="${n}">${n} محاضرات</button>`).join('')}
+  </div>
+  <label class="st-label" for="goal-num">أو اكتب رقم</label>
+  <input id="goal-num" class="st-input" type="number" min="1" max="60" inputmode="numeric" placeholder="مثلاً 4" value="${cur || ''}">
+  <div class="st-sheet-actions">
+    <button class="st-btn st-btn-primary" data-sact="goal-save">احفظ</button>
+    ${cur ? '<button class="st-btn st-btn-ghost" data-sact="goal-clear">امسح الهدف</button>' : ''}
+  </div>
+</div>`, {
+            onAction: (act, btn, panel) => {
+                if (act === 'goal-pick') { const inp = panel.querySelector('#goal-num'); if (inp) inp.value = btn.dataset.n; panel.querySelectorAll('.st-goal-opt').forEach(x => x.classList.toggle('is-on', x === btn)); return; }
+                if (act === 'goal-save') {
+                    const inp = panel.querySelector('#goal-num');
+                    const n = Math.round(Number(inp && inp.value));
+                    if (!(n > 0)) { toast('اكتب رقم أكبر من صفر', 'error'); return; }
+                    setGoal(n); closeSheet(); render(); toast('اتحفظ هدف الأسبوع: ' + n + ' محاضرة'); return;
+                }
+                if (act === 'goal-clear') { setGoal(0); closeSheet(); render(); toast('اتمسح هدف الأسبوع'); return; }
+            },
+        });
+    }
+
     function openSubjectMenu(subjectId) {
         const s = subjectById(subjectId); if (!s) return;
         const html = sheetHead(s.name, 'خيارات المادة') + `
@@ -3468,6 +3586,7 @@ ${it.cloudPath ? (it.blobId
             case 'check-update': void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id); break;
             case 'share-subject': { const s = subjectById(id); if (s) shareSubject(s); break; }
+            case 'goal-set': openGoalSheet(); break;
             case 'subject-menu': if (!canManage()) { toast('تعديل المواد للأدمن بس', 'error'); break; } openSubjectMenu(id); break;
             case 'back': go(ui.tab ? '#/subject/' + ui.subjectId : '#/library'); break;
             case 'tab': ui.tab = t.dataset.tab; go('#/subject/' + ui.subjectId + '/' + ui.tab); break;
