@@ -2497,11 +2497,21 @@ ${it.cloudPath ? (it.blobId
         /* a password-reset link comes back as #access_token=…&type=recovery;
            take the tokens out of the hash before the router sees it */
         try {
-            const raw = (location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, '');
-            if (/type=recovery/.test(raw) && /access_token=/.test(raw)) {
-                const p = new URLSearchParams(raw.replace(/&+/g, '&').replace(/^&|&$/g, ''));
-                pendingRecovery = { access: p.get('access_token'), refresh: p.get('refresh_token') };
-                try { history.replaceState(null, '', location.pathname + location.search + '#/account'); } catch (e) {}
+            const raw = ((location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, ''))
+                .replace(/&+/g, '&').replace(/^&|&$/g, '');
+            const p = new URLSearchParams(raw);
+            const access = p.get('access_token');
+            const code = p.get('code');
+            const errCode = p.get('error_code') || p.get('error');
+            if (access && (p.get('refresh_token') || p.get('type') === 'recovery')) {
+                pendingRecovery = { kind: 'implicit', access, refresh: p.get('refresh_token') };
+            } else if (code) {
+                pendingRecovery = { kind: 'code', code };
+            } else if (errCode) {
+                pendingRecovery = { kind: 'error', detail: p.get('error_description') || errCode };
+            }
+            if (pendingRecovery) {
+                try { history.replaceState(null, '', location.pathname + '#/account'); } catch (e) {}
             }
         } catch (e) {}
         try {
@@ -2538,6 +2548,14 @@ ${it.cloudPath ? (it.blobId
         if (storage.mode === 'memory') { ui.saveState = 'error'; }
         window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvent = ev; });
         applyRoute(location.hash && location.hash.length > 1 ? location.hash : '#/library');
+        /* a recovery link must land on the new-password screen, never on the sign-in form */
+        if (pendingRecovery) {
+            ui.screen = 'account';
+            ui.authMode = pendingRecovery.kind === 'error' ? 'forgot' : 'reset';
+            if (pendingRecovery.kind === 'error') {
+                cloudState.error = 'لينك تغيير كلمة السر انتهت مدته أو اتستخدم قبل كده — اطلب لينك جديد من هنا.';
+            }
+        }
         mount.addEventListener('click', onClick);
         mount.addEventListener('input', onInput);
         mount.addEventListener('keydown', onKey);
@@ -2556,16 +2574,19 @@ ${it.cloudPath ? (it.blobId
             initCloud().then(async () => {
                 if (pendingRecovery && cloudState.client) {
                     const rec = pendingRecovery; pendingRecovery = null;
+                    if (rec.kind === 'error') { go('#/account'); render(); return; }
                     try {
-                        await cloudState.client.adoptSession(rec.access, rec.refresh);
+                        if (rec.kind === 'code') await cloudState.client.exchangeCode(rec.code);
+                        else await cloudState.client.adoptSession(rec.access, rec.refresh);
                         const sess = await cloudState.client.session();
                         cloudState.user = sess ? sess.user : null;
                         ui.authMode = 'reset';
+                        cloudState.error = '';
                     } catch (e) {
-                        ui.authMode = 'forgot';
+                        ui.authMode = 'reset';
                         const msg = String((e && e.message) || '');
-                        cloudState.error = /jwt|token|expired|invalid|صالح/i.test(msg)
-                            ? 'لينك تغيير كلمة السر مش صالح أو انتهت مدته — اطلب لينك جديد من «نسيت كلمة السر».'
+                        cloudState.error = /jwt|token|expired|invalid|صالح|code/i.test(msg)
+                            ? 'اللينك مش صالح أو انتهت مدته — اضغط «رجوع» واطلب لينك جديد، أو اكتب كلمة سر جديدة لو اللينك لسه شغال.'
                             : (msg || 'اللينك مش صالح — اطلب لينك جديد');
                     }
                     go('#/account'); render();
