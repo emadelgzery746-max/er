@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.4.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -972,7 +972,7 @@ export function createStudyApp(options) {
   <div class="st-empty-art">${emptyArt()}</div>
   <h3>مفيش مواد لسه</h3>
   <p>ابدأ بمادتك الأولى: اكتب اسمها، وبعدها ارفع محاضراتها وملخصاتها وامتحاناتها.</p>
-  <button class="st-btn st-btn-primary" data-act="add-subject">${icon('plus')} ضيف مادتك الأولى</button>
+  ${canManage() ? `<button class="st-btn st-btn-primary" data-act="add-subject">${icon('plus')} ضيف مادتك الأولى</button>` : ''}
 </div>`;
         }
         return cloudBannerHTML() + `
@@ -981,7 +981,7 @@ export function createStudyApp(options) {
     <p class="st-eyebrow">${icon('spark')} مكتبتك</p>
     <h2>${data.subjects.length} ${data.subjects.length === 1 ? 'مادة' : 'مواد'} في جيبك</h2>
     <p class="st-hero-sub">${o.total} عنصر · خلصت ${o.done} · فاضل ${o.total - o.done}</p>
-    <button class="st-btn st-btn-primary st-hero-add" data-act="add-subject">${icon('plus')} مادة جديدة</button>
+    ${canManage() ? `<button class="st-btn st-btn-primary st-hero-add" data-act="add-subject">${icon('plus')} مادة جديدة</button>` : ''}
   </div>
   <div class="st-ring" style="--p:${o.percent}">
     <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="st-ring-bg" cx="22" cy="22" r="18.5"/><circle class="st-ring-fg" cx="22" cy="22" r="18.5"/></svg>
@@ -990,9 +990,9 @@ export function createStudyApp(options) {
 </section>
 <div class="st-grid">
   ${data.subjects.map(subjectCard).join('')}
-  <button class="st-card st-card-add" data-act="add-subject">
+  ${canManage() ? `<button class="st-card st-card-add" data-act="add-subject">
     <span class="st-card-add-inner">${icon('plus')}<span>مادة جديدة</span></span>
-  </button>
+  </button>` : ''}
 </div>`;
     }
     function subjectCard(s) {
@@ -1009,7 +1009,7 @@ export function createStudyApp(options) {
     <span class="st-card-meta">${p.total} عنصر · خلصت ${p.done}</span>
     <span class="st-bar"><i style="width:${p.percent}%"></i></span>
   </button>
-  <button type="button" class="st-card-more" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات ${esc(s.name)}">${icon('dots')}</button>
+  ${canManage() ? `<button type="button" class="st-card-more" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات ${esc(s.name)}">${icon('dots')}</button>` : ''}
 </div>`;
     }
 
@@ -1032,14 +1032,14 @@ export function createStudyApp(options) {
     <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="st-ring-bg" cx="22" cy="22" r="18.5"/><circle class="st-ring-fg" cx="22" cy="22" r="18.5"/></svg>
     <span class="st-ring-num">${p.percent}<small>%</small></span>
   </div>
-  <button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>
+  ${canManage() ? `<button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>` : ''}
 </div>
 <div class="st-tabs" role="tablist">
   ${SECTIONS.map(sec => `<button class="st-tab" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="${ui.tab === sec.id}">${icon(sec.icon)}<span>${sec.name}</span><b>${countIn(s.id, sec.id)}</b></button>`).join('')}
 </div>
 <div class="st-section-head">
   <h3>${section.name}</h3>
-  <button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>
+  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
 </div>
 <div class="st-list">
   ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
@@ -1058,7 +1058,7 @@ export function createStudyApp(options) {
   <div class="st-empty-art">${emptyArt()}</div>
   <h3>${sec.name} لسه فاضية</h3>
   <p>${hints[tab] || ''}</p>
-  <button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab}">${icon('plus')} إضافة أول عنصر</button>
+  ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab}">${icon('plus')} إضافة أول عنصر</button>` : ''}
 </div>`;
     }
     function itemRow(it) {
@@ -1483,8 +1483,8 @@ ${it.cloudPath ? (it.blobId
   ${body}
   <div class="st-sheet-actions st-sheet-actions-split">
     <button class="st-btn st-btn-ghost" data-sact="toggle-done">${it.done ? icon('x') + ' إلغاء علامة تمت' : icon('check') + ' علّم كـ تمت'}</button>
-    <button class="st-btn st-btn-ghost" data-sact="rename">${icon('edit')} إعادة تسمية</button>
-    <button class="st-btn st-btn-danger-ghost" data-sact="delete">${icon('trash')} حذف</button>
+    ${canManage() ? `<button class="st-btn st-btn-ghost" data-sact="rename">${icon('edit')} إعادة تسمية</button>
+    <button class="st-btn st-btn-danger-ghost" data-sact="delete">${icon('trash')} حذف</button>` : ''}
   </div>
 </div>`;
         let pageNo = 1;
@@ -2327,7 +2327,7 @@ ${it.cloudPath ? (it.blobId
                 data.settings.theme = data.settings.theme === 'dark' ? 'light' : 'dark';
                 touch(); render(); break;
             }
-            case 'add-subject': openSubjectSheet(null); break;
+            case 'add-subject': if (!canManage()) { toast('إضافة المواد للأدمن بس', 'error'); break; } openSubjectSheet(null); break;
             case 'auth-tab': ui.authTab = t.dataset.tab === 'up' ? 'up' : 'in'; ui.authMode = ui.authTab; cloudState.error = ''; render(); break;
             case 'auth-forgot': ui.authMode = 'forgot'; cloudState.error = ''; cloudState.notice = ''; render(); break;
             case 'auth-back': ui.authMode = ui.authTab; cloudState.error = ''; cloudState.notice = ''; render(); break;
@@ -2337,10 +2337,10 @@ ${it.cloudPath ? (it.blobId
             case 'update-now': void applyUpdate(); break;
             case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
             case 'open-subject': go('#/subject/' + id + '/lectures'); break;
-            case 'subject-menu': openSubjectMenu(id); break;
+            case 'subject-menu': if (!canManage()) { toast('تعديل المواد للأدمن بس', 'error'); break; } openSubjectMenu(id); break;
             case 'back': go('#/library'); break;
             case 'tab': ui.tab = t.dataset.tab; go('#/subject/' + ui.subjectId + '/' + ui.tab); break;
-            case 'add-item': openAddSheet(t.dataset.section); break;
+            case 'add-item': if (!canManage()) { toast('إضافة العناصر للأدمن بس', 'error'); break; } openAddSheet(t.dataset.section); break;
             case 'open-item': openItemSheet(id); break;
             case 'toggle-done': toggleDone(id); render(); break;
             case 'start-exam': startExam(id); break;
