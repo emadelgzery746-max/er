@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.8.1';
+export const APP_VERSION = '3.8.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1119,11 +1119,6 @@ ${cloudBannerHTML()}${compose}<div class="st-notice-list">${rows}</div>`;
     function shellHTML() {
         return `
 <div class="st-app" data-theme="${esc(data.settings.theme)}" data-mode="${esc(mode)}">
-  <div class="st-splash" aria-hidden="true">
-     <div class="st-splash-mark">${logoMark(64)}</div>
-     <p class="st-splash-name">${APP_NAME}</p>
-     <p class="st-splash-sub">${APP_TAGLINE}</p>
-  </div>
   <div class="st-shell">
     <header class="st-top">
       <div class="st-brand">
