@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.6.1';
+export const APP_VERSION = '3.6.2';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -868,6 +868,9 @@ export function createStudyApp(options) {
             ui.screen = 'subject'; ui.subjectId = parts[1];
             /* no section in the route: the subject screen shows the sections list */
             ui.tab = SECTION[parts[2]] ? parts[2] : '';
+            /* every entry into a section starts at its first level: no memory of
+               the last sub-choice (البصمجة / امتحانات الأجزاء ...) */
+            ui.qView = ''; ui.sumView = '';
         } else if (head === 'search') { ui.screen = 'search'; }
         else if (head === 'settings') { ui.screen = 'settings'; }
         else if (head === 'exam' && parts[1]) {
