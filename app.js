@@ -11,13 +11,13 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.10.5';
+export const APP_VERSION = '3.10.6';
 
 export const SECTIONS = [
-    { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
-    { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers' },
-    { id: 'basma',     name: 'البصمجة',     short: 'البصمجة', icon: 'key' },
-    { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard' },
+    { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
+    { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers', desc: 'كل ملفات الـ PDF' },
+    { id: 'basma',     name: 'البصمجة',     short: 'البصمجة', icon: 'key', desc: 'شرح إزاي تحل وتبصمج المادة زي الكي ووردس' },
+    { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard', desc: '' },
 ];
 const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 /* الأسئلة يجمع امتحانات (section=exams) وبنك الأسئلة (section=homework) */
@@ -1577,7 +1577,10 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
 <div class="st-section-list" role="tablist">
   ${SECTIONS.map(sec => `<button class="st-section-row" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="false">
     <span class="st-section-ico">${icon(sec.icon)}</span>
-    <span class="st-section-name">${esc(sec.name)}</span>
+    <span class="st-section-text">
+      <span class="st-section-name">${esc(sec.name)}</span>
+      ${sec.desc ? `<span class="st-section-desc">${esc(sec.desc)}</span>` : ''}
+    </span>
     <b class="st-section-count">${(() => { const l = itemsOf(s.id, sec.id); const d = l.filter(i => i.done).length; return (l.length - d) + (d ? ' ✓' + d : ''); })()}</b>
     <span class="st-section-chev">${icon('back', 'st-ico-flip')}</span>
   </button>`).join('')}
@@ -1618,14 +1621,14 @@ ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   </button>
   <button class="st-choice-card" data-act="sum-view" data-view="basma">
     <span class="st-choice-ico">${icon('key')}</span>
-    <span class="st-choice-body"><strong>البصمجة</strong><small>ملفات PDF للبصمجة · ${sumBasma.length}</small></span>
+    <span class="st-choice-body"><strong>مفتاح البصمة</strong><small>شرح إزاي تحل وتبصمج المادة زي الكي ووردس · ${sumBasma.length}</small></span>
     <span class="st-choice-go">${icon('back', 'st-ico-flip')}</span>
   </button>
 </div>` : ''}
 ${ui.tab === 'summaries' && sumView ? `<div class="st-exam-viewbar">
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view-back">${icon('back')} رجوع</button>
-  <strong>${sumView === 'sum' ? 'الملخصات' : 'البصمجة'}</strong>
-  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمجة' : 'الملخصات'}</button>
+  <strong>${sumView === 'sum' ? 'الملخصات' : 'مفتاح البصمة'}</strong>
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'مفتاح البصمة' : 'الملخصات'}</button>
 </div>` : ''}
 ${ui.tab === 'questions' && !qView ? `<div class="st-exam-choice">
   <button class="st-choice-card" data-act="q-view" data-view="part">
