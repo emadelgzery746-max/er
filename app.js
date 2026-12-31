@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '2.9.0';
+export const APP_VERSION = '3.0.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
@@ -1101,7 +1101,13 @@ ${ui.tab === 'exams' ? `<div class="st-exam-filter" role="tablist">
             const ex = examOfItem(it);
             const n = ex ? ex.questions.length : 0;
             const best = it.scores && it.scores.best ? ' · أفضل ' + it.scores.best + '%' : '';
-            meta = n + ' سؤال' + best;
+            if (it.section === 'homework') {
+                const lv = { easy: 0, mid: 0, hard: 0 };
+                (ex ? ex.questions : []).forEach(q => { lv[q.level === 'easy' ? 'easy' : q.level === 'hard' ? 'hard' : 'mid']++; });
+                meta = 'بنك أسئلة · ' + n + ' سؤال · سهل ' + lv.easy + ' · متوسط ' + lv.mid + ' · صعب ' + lv.hard + best;
+            } else {
+                meta = n + ' سؤال' + best;
+            }
         }
         const color = k === 'exam' ? 'var(--st-warm)' : k === 'link' ? 'var(--st-info)' : k === 'text' ? 'var(--st-ok)' : 'var(--st-accent)';
         return `
@@ -1361,6 +1367,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
                     return;
                 }
                 if (act === 'new-exam') { const part = p.querySelector('#exam-part'); closeSheet(); setTimeout(() => openExamBuilder(null, section, null, part ? part.value : ''), 120); return; }
+                if (act === 'new-bank') { closeSheet(); setTimeout(() => openExamBuilder(null, 'homework', null, ''), 120); return; }
                 if (act === 'pick-exam-file') { const i = p.querySelector('#add-exam-file'); if (i) i.click(); return; }
                 if (act === 'save-exam-json') {
                     const raw = p.querySelector('#add-exam-text').value.trim();
@@ -1420,10 +1427,10 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
 <button class="st-btn st-btn-primary" data-sact="save-exam-json">استيراد الامتحان</button>`;
             } else {
                 body.innerHTML = `
-<div class="st-drop" data-sact="new-exam">
+<div class="st-drop" data-sact="${section === 'homework' ? 'new-bank' : 'new-exam'}">
   ${icon('clipboard')}
-  <strong>امتحان تفاعلي جديد</strong>
-  <span>سؤال يظهر، تختار، يظهر صح/غلط وشرح فورًا، وفي الآخر النتيجة</span>
+  <strong>${section === 'homework' ? 'بنك أسئلة شامل جديد' : 'امتحان تفاعلي جديد'}</strong>
+  <span>${section === 'homework' ? 'أسئلة متنوعة على كل المحتوى: اختيار من متعدد وصح/غلط، بمستويات سهل/متوسط/صعب' : 'سؤال يظهر، تختار، يظهر صح/غلط وشرح فورًا، وفي الآخر النتيجة'}</span>
 </div>`;
             }
         }
@@ -1871,10 +1878,12 @@ ${it.cloudPath ? (it.blobId
         if (!draft.questions.length) draft.questions.push(newQuestion('mcq'));
         draft.questions.forEach(q => { if (q.type === 'tf') q.answer = q.answer === true || q.answer === 1 || q.answer === 'true'; });
 
-        const html = sheetHead(item ? 'تعديل الامتحان' : 'امتحان جديد', 'اختيار من متعدد وصح/غلط — بيتصحح فورًا بعد التسليم') + `
+        const isBank = (section === 'homework') || (item && item.section === 'homework');
+        const html = sheetHead(item ? (isBank ? 'تعديل بنك الأسئلة' : 'تعديل الامتحان') : (isBank ? 'بنك أسئلة شامل جديد' : 'امتحان جديد'),
+            isBank ? 'أسئلة متنوعة (اختيار من متعدد + صح/غلط) بمستويات مختلفة على كل محتوى المادة' : 'اختيار من متعدد وصح/غلط — بيتصحح فورًا بعد التسليم') + `
 <div class="st-sheet-body">
   <label class="st-label" for="ex-title">عنوان الامتحان</label>
-  <input id="ex-title" class="st-input" type="text" placeholder="مثال: امتحان الفصل الأول" value="${esc(draft.title || '')}">
+  <input id="ex-title" class="st-input" type="text" placeholder="${isBank ? 'مثال: بنك أسئلة شامل' : 'مثال: امتحان الفصل الأول'}" value="${esc(draft.title || '')}">
   <div class="st-qlist" id="ex-qlist"></div>
   <button class="st-btn st-btn-soft st-btn-block" data-sact="add-q">${icon('plus')} سؤال جديد</button>
 </div>
@@ -1899,6 +1908,7 @@ ${it.cloudPath ? (it.blobId
                 }
                 if (act === 'add-opt' && q) { if (q.options.length < 6) { q.options.push(''); paintQ(); } return; }
                 if (act === 'del-opt' && q) { if (q.options.length > 2) { q.options.splice(Number(btn.dataset.oi), 1); if (q.answer >= q.options.length) q.answer = 0; paintQ(); } return; }
+                if (act === 'qlevel' && q) { q.level = btn.dataset.level || 'mid'; paintQ(); return; }
                 if (act === 'pick-answer' && q) { q.answer = Number(btn.dataset.oi); paintQ(); return; }
                 if (act === 'pick-tf' && q) { q.answer = btn.dataset.value === 'true'; paintQ(); return; }
                 if (act === 'save') {
@@ -1907,7 +1917,7 @@ ${it.cloudPath ? (it.blobId
                     const bad = draft.questions.findIndex(qq => !qq.text.trim() || (qq.type === 'mcq' && qq.options.filter(o => o.trim()).length < 2));
                     if (bad >= 0) { toast('السؤال ' + (bad + 1) + ' ناقص نص أو اختيارات', 'error'); return; }
                     const clean = draft.questions.map(qq => ({
-                        id: qq.id, type: qq.type, text: qq.text.trim(), explain: (qq.explain || '').trim(),
+                        id: qq.id, type: qq.type, level: qq.level || 'mid', text: qq.text.trim(), explain: (qq.explain || '').trim(),
                         options: qq.type === 'mcq' ? qq.options.map(o => o.trim()) : [],
                         answer: qq.type === 'tf' ? !!qq.answer : Math.min(Number(qq.answer) || 0, qq.options.length - 1),
                     }));
@@ -1960,6 +1970,9 @@ ${it.cloudPath ? (it.blobId
       <button type="button" data-sact="qtype" data-q="${q.id}" data-type="tf" aria-selected="${q.type === 'tf'}">صح / غلط</button>
     </div>
     <button type="button" class="st-icon-btn st-icon-sm" data-sact="del-q" data-q="${q.id}" aria-label="حذف السؤال">${icon('trash')}</button>
+  </div>
+  <div class="st-seg-mini st-level-pick">
+    ${[['easy', 'سهل'], ['mid', 'متوسط'], ['hard', 'صعب']].map(([lv, name]) => `<button type="button" data-sact="qlevel" data-q="${q.id}" data-level="${lv}" aria-selected="${(q.level || 'mid') === lv}">${name}</button>`).join('')}
   </div>
   <textarea class="st-input st-textarea" data-f="text" rows="2" placeholder="نص السؤال">${esc(q.text)}</textarea>
   ${opts}
@@ -2039,7 +2052,7 @@ ${it.cloudPath ? (it.blobId
 </div>
 <div class="st-exam-track"><i style="width:${total ? ((run.index + (answered ? 1 : 0)) / total) * 100 : 0}%"></i></div>
 <div class="st-question">
-  <p class="st-eyebrow">${q.type === 'tf' ? 'صح أو غلط' : 'اختيار من متعدد'}</p>
+  <p class="st-eyebrow">${q.type === 'tf' ? 'صح أو غلط' : 'اختيار من متعدد'}${q.level ? ` · <span class="st-level-tag">${q.level === 'easy' ? 'سهل' : q.level === 'hard' ? 'صعب' : 'متوسط'}</span>` : ''}</p>
   <h2 class="st-qtext">${esc(q.text)}</h2>
   ${answerUI}
   ${feedback}
