@@ -708,3 +708,8 @@ body {
 
 /* in-app update notice */
 .st-banner.is-update { background: var(--st-accent-soft, #e6f2ef); border-color: var(--st-accent, #0f766e); }
+
+/* inside a subject: a slim bar instead of the subject card, so the tabs sit high */
+.st-subject-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.st-subject-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: var(--st-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
