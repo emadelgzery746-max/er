@@ -872,3 +872,12 @@ body {
 
 /* messages header tools */
 .st-head-tools { display: inline-flex; align-items: center; gap: 8px; }
+
+/* exam: jump strip + free navigation */
+.st-jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 10px; }
+.st-jump-dot { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--st-line); background: var(--st-surface);
+  color: var(--st-muted); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.st-jump-dot.is-answered { border-color: var(--st-accent); color: var(--st-accent); }
+.st-jump-dot.is-here { background: var(--st-accent); border-color: var(--st-accent); color: #fff; }
+.st-exam-nav { display: flex; gap: 8px; align-items: center; }
+.st-exam-nav .st-btn { flex: 1; }
