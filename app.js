@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.12';
+export const APP_VERSION = '3.14.13';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2944,12 +2944,14 @@ ${it.cloudPath ? (it.blobId
         const it = itemById(itemId); if (!it) return;
         const ex = examOfItem(it);
         if (!ex || !ex.questions.length) { toast('الامتحان مفيهوش أسئلة لسه', 'error'); return; }
-        clearExamRun(itemId);
-        ui.examRun = { itemId, examId: ex.id, index: 0, answers: {}, submitted: false, result: null };
+        /* لو فيه محاولة متوقفة، كمّلها من مكانها بدل ما تبدأ من الأول */
+        const resumed = resumeExam(itemId);
+        ui.examRun = resumed || { itemId, examId: ex.id, index: 0, answers: {}, submitted: false, result: null };
         saveExamRun();
         closeSheet();
         go('#/exam/' + itemId);
         render();
+        if (resumed) toast('كمّلت من سؤال ' + (resumed.index + 1) + ' — إجاباتك محفوظة');
     }
     function examScreenHTML() {
         const run = ui.examRun;
@@ -3390,8 +3392,9 @@ ${it.cloudPath ? (it.blobId
             case 'exam-exit': {
                 const cur = currentExam();
                 ui.examRun = null;
-                const backTab = cur ? (cur.it.section === 'homework' ? 'questions' : 'questions') : '';
-                go(cur ? '#/subject/' + cur.it.subjectId + '/' + backTab : '#/library');
+                /* ارجع لنفس قائمة الامتحانات مش لشاشة الاختيار */
+                if (cur) ui.qView = cur.it.section === 'homework' ? 'bank' : (examPartId(cur.it) ? 'part' : 'full');
+                go(cur ? '#/subject/' + cur.it.subjectId + '/questions' : '#/library');
                 break;
             }
             case 'exam-again': startExam(ui.examRun ? ui.examRun.itemId : null); break;
