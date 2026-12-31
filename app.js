@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.16';
+export const APP_VERSION = '3.14.17';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1721,7 +1721,13 @@ ${showList ? (() => {
     </button>
   </div>` : ''}
 <div class="st-list">
-  ${viewList.length ? viewList.map(itemRow).join('') : `<div class="st-empty st-empty-sm"><div class="st-empty-art">${emptyArt()}</div><h3>${ui.doneView ? 'مفيش حاجة معلّمة تمت لسه' : 'كل حاجة هنا خلصت'}</h3><p>${ui.doneView ? 'لما تعلّم على عنصر «تمت» هتلاقيه هنا.' : 'افتح «تمت» لو عايز ترجع حاجة للقائمة.'}</p></div>`}
+  ${viewList.length ? viewList.map(itemRow).join('') : `<div class="st-empty st-empty-sm"><div class="st-empty-art">${emptyArt()}</div>${(() => {
+      if (ui.doneView) return '<h3>مفيش حاجة معلّمة تمت لسه</h3><p>لما تعلّم على عنصر «تمت» هتلاقيه هنا.</p>';
+      if (!all.length) return canManage()
+          ? '<h3>لسه مفيش حاجة هنا</h3><p>ابدأ بإضافة أول عنصر في القسم ده.</p>'
+          : '<h3>لسه مفيش محتوى هنا</h3><p>ارجع تاني بعد شوية — المحتوى بيتنزل أول بأول.</p>';
+      return '<h3>كل حاجة هنا خلصت</h3><p>افتح «تمت» لو عايز ترجع حاجة للقائمة.</p>';
+  })()}</div>`}
 </div>`;
 })() : ''}`;
     }
