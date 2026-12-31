@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.5';
+export const APP_VERSION = '3.14.6';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2419,6 +2419,7 @@ ${it.cloudPath ? (it.blobId
             wrap.innerHTML = '';
             pages = [];
             const width = Math.max(240, (wrap.clientWidth || 320) - 10);
+            const dpr = Math.min(3, window.devicePixelRatio || 1);
             for (let n = 1; n <= total; n++) {
                 const page = await pdf.getPage(n);
                 const base = page.getViewport({ scale: 1 });
@@ -2429,11 +2430,13 @@ ${it.cloudPath ? (it.blobId
                 wrap.appendChild(lab);
                 const canvas = document.createElement('canvas');
                 canvas.className = 'st-pdf-page';
-                canvas.width = Math.floor(vp.width);
-                canvas.height = Math.floor(vp.height);
+                canvas.width = Math.floor(vp.width * dpr);
+                canvas.height = Math.floor(vp.height * dpr);
+                canvas.style.width = Math.floor(vp.width) + 'px';
+                canvas.style.height = Math.floor(vp.height) + 'px';
                 wrap.appendChild(canvas);
                 pages.push(canvas);
-                await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+                await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined }).promise;
                 if (n === 1) { const l = wrap.querySelector('.st-pdf-load'); if (l) l.remove(); }
                 if (n === 1) setIdx(0);
             }
@@ -2450,7 +2453,7 @@ ${it.cloudPath ? (it.blobId
             btn.addEventListener('click', async () => {
                 const a = btn.dataset.pdf;
                 if (a === 'in' || a === 'out') {
-                    zoom = Math.min(2.5, Math.max(0.6, zoom + (a === 'in' ? 0.25 : -0.25)));
+                    zoom = Math.min(3, Math.max(0.6, zoom + (a === 'in' ? 0.25 : -0.25)));
                     zoomEl.textContent = Math.round(zoom * 100) + '%';
                     await paint();
                     setIdx(idx);
