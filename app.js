@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.7.0';
+export const APP_VERSION = '3.7.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -321,7 +321,7 @@ export function createStudyApp(options) {
         authDraft: { name: '', email: '' },
     };
     const state = { destroyed: false, saveTimer: 0 };
-    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', notice: '', syncedAt: 0, busy: false, offline: false, authFailed: false, restoreTried: false };
     let pendingRecovery = null;
     /* in-app updates: version.json is published with every build */
     const updateState = { available: false, latest: '', checking: false };
@@ -497,22 +497,70 @@ export function createStudyApp(options) {
     /* supabase-js keeps its session here: the app's own saved document, so the
        session survives closing the app (device storage, or the viewer bridge
        when the page runs inside the hosted File) */
+    /* The session lives in localStorage (synchronous, survives killing the app,
+       no dependency on the app document loading) and is mirrored into the saved
+       document as a fallback. A second copy is kept aside so a refresh-token
+       rotation race cannot silently log the user out. */
+    const AUTH_KEY = 'er.auth.v1';
+    const AUTH_BACKUP = 'er.auth.backup.v1';
+    const AUTH_OUT = 'er.auth.signedout.v1';
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+    function docAuth(k) {
+        const box = data.cloudAuth || {};
+        return Object.prototype.hasOwnProperty.call(box, k) ? box[k] : null;
+    }
     function authStore() {
         return {
+            isServer: false,
             getItem(k) {
-                const box = data.cloudAuth || {};
-                return Object.prototype.hasOwnProperty.call(box, k) ? box[k] : null;
+                const ls = lsGet(k);
+                if (ls != null) return ls;
+                return docAuth(k);
             },
             setItem(k, v) {
+                const val = String(v);
+                lsSet(k, v == null ? '' : val);
+                if (k === AUTH_KEY) lsSet(AUTH_BACKUP, val);
                 data.cloudAuth = data.cloudAuth || {};
-                data.cloudAuth[k] = String(v);
+                data.cloudAuth[k] = val;
                 scheduleSave();
             },
             removeItem(k) {
+                lsDel(k);
                 if (data.cloudAuth) delete data.cloudAuth[k];
                 scheduleSave();
             },
         };
+    }
+    /* the session this device already holds, without asking the server */
+    function savedSessionRaw() {
+        const raw = lsGet(AUTH_KEY) || docAuth(AUTH_KEY) || null;
+        const backup = lsGet(AUTH_BACKUP) || null;
+        return { raw, backup };
+    }
+    function hasSavedSession() {
+        if (lsGet(AUTH_OUT) === '1') return false;
+        const { raw, backup } = savedSessionRaw();
+        return !!(raw || backup);
+    }
+    function savedUser() {
+        const { raw, backup } = savedSessionRaw();
+        const src = raw || backup;
+        if (!src) return null;
+        try {
+            const j = JSON.parse(src);
+            return j && j.user ? j.user : null;
+        } catch (e) { return null; }
+    }
+    function authErrorRetryable(err) {
+        if (!err) return true;
+        const m = String(err.message || '').toLowerCase();
+        if (err.name === 'AuthRetryableFetchError') return true;
+        if (/failed to fetch|network|load failed|timeout|offline|fetch failed/.test(m)) return true;
+        if (!err.status || err.status >= 500) return true;
+        return false;
     }
     function cloudFail(e) {
         const msg = e && e.message ? e.message : 'خطأ غير معروف';
@@ -530,20 +578,76 @@ export function createStudyApp(options) {
        or touches the backend; the server refuses those writes anyway */
     function canManage() { return !cloudState.user || isAdmin(); }
 
-    async function initCloud() {
+    let cloudRetryTimer = 0;
+    let cloudRetryDelay = 0;
+    function scheduleCloudRetry() {
+        if (cloudRetryTimer) return;
+        cloudRetryDelay = Math.min(cloudRetryDelay ? cloudRetryDelay * 2 : 4000, 60000);
+        cloudRetryTimer = setTimeout(() => {
+            cloudRetryTimer = 0;
+            void initCloud({ quiet: true });
+        }, cloudRetryDelay);
+    }
+
+    async function initCloud(opts) {
+        const quiet = !!(opts && opts.quiet);
         const cfg = cloudCfg();
         if (!cfg.enabled) { cloudState.ready = false; cloudState.client = null; return; }
         try {
-            cloudState.client = createCloud({ url: cfg.url, key: cfg.key, storage: authStore() });
-            const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
+            if (!cloudState.client) cloudState.client = createCloud({ url: cfg.url, key: cfg.key, storage: authStore() });
+            let sess = await withTimeout(cloudState.client.session(), 15000, 'السيرفر مش بيرد');
+            let err = cloudState.client.authError();
+            /* the client drops the stored session when a refresh is refused; put
+               the last good copy back once, then let the server decide again */
+            if (!sess && !err && !cloudState.restoreTried && hasSavedSession()) {
+                cloudState.restoreTried = true;
+                const { raw, backup } = savedSessionRaw();
+                const keep = raw || backup;
+                if (keep) {
+                    lsSet(AUTH_KEY, keep);
+                    data.cloudAuth = data.cloudAuth || {};
+                    data.cloudAuth[AUTH_KEY] = keep;
+                    sess = await withTimeout(cloudState.client.session(), 15000, 'السيرفر مش بيرد');
+                    err = cloudState.client.authError();
+                }
+            }
             cloudState.ready = true;
-            cloudState.user = sess ? sess.user : null;
-            cloudState.error = '';
-            if (cloudState.user) await pullCloud();
+            cloudRetryDelay = 0;
+            if (sess && sess.user) {
+                cloudState.user = sess.user;
+                cloudState.authFailed = false;
+                cloudState.offline = false;
+                cloudState.error = '';
+                await pullCloud();
+                return;
+            }
+            if (err && !authErrorRetryable(err)) {
+                /* really signed out (revoked or expired elsewhere) — only now ask */
+                cloudState.user = null;
+                cloudState.role = '';
+                cloudState.authFailed = true;
+                cloudState.offline = false;
+                cloudState.error = '';
+                lsDel(AUTH_BACKUP);
+                render();
+                return;
+            }
+            /* network trouble: keep the session we already have and retry */
+            cloudState.offline = true;
+            if (!quiet && !cloudState.user) cloudState.error = '';
+            scheduleCloudRetry();
+            render();
         } catch (e) {
             cloudState.ready = false;
-            cloudState.error = 'السيرفر مش متاح دلوقتي — التطبيق شغال من النسخة المحفوظة على جهازك.';
+            cloudState.offline = true;
+            if (!quiet) cloudState.error = 'السيرفر مش متاح دلوقتي — التطبيق شغال من النسخة المحفوظة على جهازك.';
+            scheduleCloudRetry();
         }
+    }
+    function retryCloudNow() {
+        cloudRetryDelay = 0;
+        if (cloudRetryTimer) { clearTimeout(cloudRetryTimer); cloudRetryTimer = 0; }
+        if (cloudState.client || cloudCfg().enabled) void initCloud({ quiet: true });
     }
 
     async function pullCloud() {
@@ -631,6 +735,9 @@ export function createStudyApp(options) {
             const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
             cloudState.user = sess ? sess.user : null;
             cloudState.busy = false;
+            lsDel(AUTH_OUT);
+            cloudState.authFailed = false;
+            cloudState.restoreTried = false;
             await pullCloud();
             toast('تم تسجيل الدخول');
             go('#/library');
@@ -644,6 +751,10 @@ export function createStudyApp(options) {
 
     async function cloudSignOut() {
         try { if (cloudState.client) await cloudState.client.signOut(); } catch (e) {}
+        lsDel(AUTH_KEY); lsDel(AUTH_BACKUP); lsSet(AUTH_OUT, '1');
+        if (data.cloudAuth) delete data.cloudAuth[AUTH_KEY];
+        scheduleSave();
+        cloudState.authFailed = false; cloudState.restoreTried = false;
         cloudState.user = null; cloudState.role = ''; cloudState.profiles = [];
         data.attempts = [];
         toast('خرجت من الحساب');
@@ -2684,6 +2795,7 @@ ${it.cloudPath ? (it.blobId
     /* first open: a short Arabic welcome that points at the first subject */
     function maybeWelcome() {
         if (data.settings.welcomed) return;
+        if (hasSavedSession()) return;
         if (data.subjects.length) { data.settings.welcomed = true; touch(); return; }
         const admin = canManage();
         const html = sheetHead('أهلاً بيك في ER', 'مكتبة المذاكرة') + `
@@ -2828,6 +2940,13 @@ ${it.cloudPath ? (it.blobId
         const savedCloud = (data.settings && data.settings.cloud) || {};
         data.settings.cloud = Object.assign({ enabled: true }, DEFAULT_CLOUD, savedCloud);
 
+        /* a device that already holds a session opens straight on the library,
+           even before the server answers */
+        if (hasSavedSession()) {
+            const u = savedUser();
+            if (u) { cloudState.user = u; cloudState.restoreTried = false; }
+        }
+
         hydrateSeededExams();
         ui.hasSeed = !!(seedDoc && Array.isArray(seedDoc.subjects) && seedDoc.subjects.length);
         try { purgeBundled(); } catch (e) {}
@@ -2870,6 +2989,11 @@ ${it.cloudPath ? (it.blobId
         if (ui.screen === 'library') setTimeout(maybeWelcome, 260);
         /* the cloud connects after the app is on screen, so a slow or missing
            server never keeps the app from opening */
+        window.addEventListener('online', retryCloudNow);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) return;
+            if (!cloudState.ready || cloudState.offline || !cloudState.user) retryCloudNow();
+        });
         setTimeout(() => { void checkUpdate(false); }, 5000);
         setInterval(() => { void checkUpdate(false); }, 10 * 60 * 1000);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkUpdate(false); });
