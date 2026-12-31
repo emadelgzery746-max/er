@@ -869,3 +869,6 @@ body {
 .st-gate-body { width: 100%; max-width: 420px; }
 .st-gate-body .st-section-head { display: none; }
 .st-gate-foot { margin: 6px 0 0; font-size: 11px; color: var(--st-muted); }
+
+/* messages header tools */
+.st-head-tools { display: inline-flex; align-items: center; gap: 8px; }
