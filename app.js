@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.11.2';
+export const APP_VERSION = '3.11.3';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1133,8 +1133,8 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             const nameErr = validName(name);
             if (nameErr) { toast(nameErr, 'error'); return; }
             if (!pass || pass.length < 8) { toast('كلمة السر 8 حروف على الأقل', 'error'); return; }
-            if (email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast('الإيميل مش مظبوط — صحّحه أو سيب الخانة فاضية', 'error'); return; }
-            if (!email.trim()) { openGuestWarning({ name: name.trim(), email: '', pass }); return; }
+            if (!email.trim()) { toast('اكتب الإيميل', 'error'); return; }
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast('الإيميل مش مظبوط — اتأكد إنه مكتوب صح', 'error'); return; }
             return doSignUp({ name: name.trim(), email: email.trim(), pass });
         }
         if (!email.trim() || !pass) { toast('اكتب الإيميل وكلمة السر', 'error'); return; }
@@ -1261,8 +1261,8 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
   <div class="st-auth-form">
     ${tab === 'up' ? `<label class="st-label" for="au-name">الاسم</label>
     <input id="au-name" class="st-input" type="text" autocomplete="name" placeholder="اسمك" value="${esc(draft.name || '')}">` : ''}
-    <label class="st-label" for="au-email">الإيميل ${tab === 'up' ? '<span class="st-opt">(اختياري)</span>' : ''}<button type="button" class="st-help" data-act="email-help" aria-label="الإيميل ليه؟">؟</button></label>
-    <input id="au-email" class="st-input" type="email" inputmode="email" dir="ltr" autocomplete="email" placeholder="${tab === 'up' ? 'لو حبيت — تقدر تسيبه فاضي' : 'name@example.com'}" value="${esc(draft.email || '')}">
+    <label class="st-label" for="au-email">الإيميل</label>
+    <input id="au-email" class="st-input" type="email" inputmode="email" dir="ltr" autocomplete="email" placeholder="name@example.com" value="${esc(draft.email || '')}">
     <label class="st-label" for="au-pass">كلمة السر</label>
     <input id="au-pass" class="st-input" type="password" dir="ltr" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}" placeholder="••••••••">
     <button type="button" class="st-btn st-btn-primary st-btn-block" data-act="auth-submit" ${cloudState.busy ? 'disabled' : ''}>${cloudState.busy ? 'لحظة…' : (tab === 'up' ? 'اعمل حساب' : 'دخول')}</button>
