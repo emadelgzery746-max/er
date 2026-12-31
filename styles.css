@@ -193,6 +193,18 @@ body {
 .st-grid-sm { grid-template-columns: 1fr; }
 @media (min-width: 640px) { .st-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 900px) { .st-grid { grid-template-columns: repeat(3, 1fr); } }
+/* شاشات الديسكتوب الكبيرة: مساحة أوسع وأربع كروت في الصف */
+@media (min-width: 1200px) {
+  .st-shell { max-width: 1180px; padding: 28px 32px 56px; }
+  .st-grid { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .st-hero { padding: 24px 28px; }
+  .st-hero h2 { font-size: 26px; }
+  .st-hero-sub { font-size: 13.5px; }
+  .st-card { padding: 17px; }
+  .st-sheet { max-width: 640px; }
+  .st-sheet-wide { max-width: 820px; }
+  .st-pdf-pages { max-height: 74vh; }
+}
 
 .st-card {
   display: flex; flex-direction: column; gap: 6px; text-align: start;
