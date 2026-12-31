@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.9.4';
+export const APP_VERSION = '3.10.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1008,6 +1008,71 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         }
     }
 
+    function validName(v) {
+        const t = String(v || '').trim();
+        if (t.length < 2) return 'الاسم لازم حرفين على الأقل';
+        if (t.length > 40) return 'الاسم طويل أوي — اختصره';
+        if (!/^[\p{L}][\p{L}\s'’.-]*$/u.test(t)) return 'الاسم لازم حروف بس — من غير أرقام أو رموز';
+        const letters = t.replace(/[^\p{L}]/gu, '').toLowerCase();
+        if (letters.length < 2) return 'اكتب اسمك الحقيقي';
+        if (new Set(letters).size < 2) return 'الاسم مش واضح — اكتب اسمك الحقيقي';
+        if (/(.)\1{2,}/.test(letters)) return 'الاسم فيه حروف مكررة كتير — اكتب اسمك الحقيقي';
+        if (/^(asdf|sdfg|dfgh|fghj|qwer|wert|erty|zxcv|xcvb|hjkl|test|user|admin|name|abc|abcd|asdfasdf|testtest|qwerty)$/.test(letters)) return 'ده مش اسم — اكتب اسمك الحقيقي';
+        if (/^[a-z]{5,}$/.test(letters) && !/[aeiouy]/.test(letters)) return 'ده مش اسم — اكتب اسمك الحقيقي';
+        return '';
+    }
+    function openEmailHelp() {
+        openSheet(sheetHead('الإيميل ليه؟', 'اختياري بس مفيد') + `
+<div class="st-sheet-body">
+  <p class="st-muted">الإيميل مهم عشان ترجّع حسابك لو نسيت كلمة السر، وتقدر تدخل من أكتر من جهاز. من غيره الحساب مربوط بالجهاز ده بس.</p>
+</div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="close">تمام</button></div>`, {
+            onAction(act) { if (act === 'close') closeSheet(); },
+        });
+    }
+    function openGuestWarning(draft) {
+        openSheet(sheetHead('متأكد إنك مش عايز تحط إيميل؟', 'الخطوة دي مهمة') + `
+<div class="st-sheet-body">
+  <p class="st-error">لو سجلت من غير إيميل، ممكن تفقد كل بياناتك على البرنامج ومش هتقدر ترجّعها. تحب تكمّل؟</p>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="guest-go">كمّل من غير إيميل</button>
+  <button class="st-btn st-btn-soft" data-sact="guest-email">أضيف إيميل</button>
+</div>`, {
+            onAction(act) {
+                if (act === 'guest-go') { closeSheet(); doSignUp(draft); return; }
+                if (act === 'guest-email') {
+                    closeSheet();
+                    setTimeout(() => {
+                        const el = mount.querySelector('#au-email');
+                        if (el) { el.focus(); try { el.scrollIntoView({ block: 'center' }); } catch (e) {} }
+                    }, 260);
+                }
+            },
+        });
+    }
+    async function doSignUp({ name, email, pass }) {
+        cloudState.busy = true; cloudState.error = ''; render();
+        try {
+            if (email) await withTimeout(cloudState.client.signUp({ email, password: pass, name }), 25000, 'السيرفر مش بيرد — جرّب تاني');
+            else await withTimeout(cloudState.client.signUpGuest({ password: pass, name }), 25000, 'السيرفر مش بيرد — جرّب تاني');
+            const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
+            cloudState.user = sess ? sess.user : null;
+            cloudState.busy = false;
+            lsDel(AUTH_OUT);
+            cloudState.authFailed = false;
+            cloudState.restoreTried = false;
+            await pullCloud();
+            toast(email ? 'تم تسجيل الدخول' : 'الحساب اتعمل على الجهاز ده');
+            go('#/library');
+            render();
+        } catch (e) {
+            cloudState.busy = false;
+            cloudState.error = e.message || 'مش قادر أعمل الحساب';
+            render();
+        }
+    }
+
     async function authSubmit() {
         if (!cloudState.client) { toast('السيرفر مش متظبط', 'error'); return; }
         const box = mount.querySelector('.st-auth-form');
@@ -1062,11 +1127,18 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             return;
         }
 
+        if (tab === 'up') {
+            const nameErr = validName(name);
+            if (nameErr) { toast(nameErr, 'error'); return; }
+            if (!pass || pass.length < 8) { toast('كلمة السر 8 حروف على الأقل', 'error'); return; }
+            if (email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast('الإيميل مش مظبوط — صحّحه أو سيب الخانة فاضية', 'error'); return; }
+            if (!email.trim()) { openGuestWarning({ name: name.trim(), email: '', pass }); return; }
+            return doSignUp({ name: name.trim(), email: email.trim(), pass });
+        }
         if (!email.trim() || !pass) { toast('اكتب الإيميل وكلمة السر', 'error'); return; }
         cloudState.busy = true; render();
         try {
-            if (tab === 'up') await withTimeout(cloudState.client.signUp({ email, password: pass, name }), 25000, 'السيرفر مش بيرد — جرّب تاني');
-            else await withTimeout(cloudState.client.signIn({ email, password: pass }), 25000, 'السيرفر مش بيرد — جرّب تاني');
+            await withTimeout(cloudState.client.signIn({ email, password: pass }), 25000, 'السيرفر مش بيرد — جرّب تاني');
             const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
             cloudState.user = sess ? sess.user : null;
             cloudState.busy = false;
@@ -1185,8 +1257,8 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
   <div class="st-auth-form">
     ${tab === 'up' ? `<label class="st-label" for="au-name">الاسم</label>
     <input id="au-name" class="st-input" type="text" autocomplete="name" placeholder="اسمك" value="${esc(draft.name || '')}">` : ''}
-    <label class="st-label" for="au-email">الإيميل</label>
-    <input id="au-email" class="st-input" type="email" inputmode="email" dir="ltr" autocomplete="email" placeholder="name@example.com" value="${esc(draft.email || '')}">
+    <label class="st-label" for="au-email">الإيميل ${tab === 'up' ? '<span class="st-opt">(اختياري)</span>' : ''}<button type="button" class="st-help" data-act="email-help" aria-label="الإيميل ليه؟">؟</button></label>
+    <input id="au-email" class="st-input" type="email" inputmode="email" dir="ltr" autocomplete="email" placeholder="${tab === 'up' ? 'لو حبيت — تقدر تسيبه فاضي' : 'name@example.com'}" value="${esc(draft.email || '')}">
     <label class="st-label" for="au-pass">كلمة السر</label>
     <input id="au-pass" class="st-input" type="password" dir="ltr" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}" placeholder="••••••••">
     <button type="button" class="st-btn st-btn-primary st-btn-block" data-act="auth-submit" ${cloudState.busy ? 'disabled' : ''}>${cloudState.busy ? 'لحظة…' : (tab === 'up' ? 'اعمل حساب' : 'دخول')}</button>
@@ -3000,6 +3072,7 @@ ${it.cloudPath ? (it.blobId
             case 'done-view': ui.doneView = t.dataset.view === 'done'; render(); break;
             case 'notice-send': sendNotice(); break;
             case 'notif-on': void askNotifications(); break;
+            case 'email-help': openEmailHelp(); break;
             case 'notif-mute': toggleMute(); break;
             case 'view-mode': setViewMode(t.dataset.mode); break;
             case 'user-open': openUserWarn(t.dataset.id); break;
