@@ -1,0 +1,280 @@
+/* ==========================================================================
+   Cloud layer — Supabase (supabase-js v2, vendored in ./vendor/supabase.js)
+   The app keeps working locally; this layer only mirrors the library to the
+   server when a user is signed in. Tables and RLS: supabase/schema.sql
+   ========================================================================== */
+
+import { createClient } from './vendor/supabase.js';
+
+/* The project the app ships pointed at. Editable in the settings screen. */
+export const DEFAULT_CLOUD = {
+    url: 'https://wwpytwukctcqjlzpsjao.supabase.co',
+    key: 'sb_publishable_L8zQIbg4wSuhOkfZ74PCTA_NNLOVtUF',
+};
+
+function authMessage(msg, fallback) {
+    const m = String(msg || '');
+    if (/invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر غلط';
+    if (/email not confirmed/i.test(m)) return 'الإيميل لسه مش متأكد — اقفل "Confirm email" من Supabase (Authentication ← Providers ← Email)';
+    if (/user already registered/i.test(m)) return 'الإيميل ده معمول بيه حساب قبل كده — جرّب تدخل بيه';
+    if (/password should be at least/i.test(m)) return 'كلمة السر قصيرة — 6 حروف على الأقل';
+    if (/rate limit|too many requests/i.test(m)) return 'محاولات كتير في وقت قصير — استنى شوية وجرّب تاني';
+    if (/failed to fetch|networkerror|load failed/i.test(m)) return 'مش قادر أوصل للسيرفر — اتأكد من النت';
+    return m || fallback || 'حصل خطأ';
+}
+
+function iso(ts) {
+    try { return new Date(ts || Date.now()).toISOString(); } catch (e) { return new Date().toISOString(); }
+}
+
+export function createCloud(opts) {
+    const url = String(opts.url || '').replace(/\/+$/, '');
+    const key = String(opts.key || '');
+    const storage = opts.storage || null;
+    const client = createClient(url, key, {
+        auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: false,
+            storageKey: 'er.auth.v1',
+            /* the hosted viewer runs the page in a sandboxed frame where the
+               Locks API is denied, so auth uses a plain pass-through lock */
+            lock: (name, acquireTimeout, fn) => fn(),
+            ...(storage ? { storage } : {}),
+        },
+    });
+
+    let me = null;
+
+    function unwrap(res, what) {
+        if (res && res.error) throw new Error((what ? what + ': ' : '') + (res.error.message || 'خطأ في السيرفر'));
+        return res ? res.data : null;
+    }
+
+    /* ---------- auth ---------- */
+    async function session() {
+        const res = await client.auth.getSession();
+        const s = res && res.data ? res.data.session : null;
+        me = s && s.user ? s.user : null;
+        return s;
+    }
+    async function signUp({ email, password, name }) {
+        const res = await client.auth.signUp({
+            email: String(email || '').trim(),
+            password: String(password || ''),
+            options: { data: { display_name: String(name || '').trim() } },
+        });
+        if (res.error) throw new Error(authMessage(res.error.message, 'مش قادر أعمل الحساب'));
+        if (res.data && res.data.session) { me = res.data.session.user; return res.data.session; }
+        /* no session: the project still has "Confirm email" on */
+        const err = new Error('الحساب اتعمل بس محتاج تأكيد إيميل. اقفل "Confirm email" من Supabase أو أكّد من الإيميل.');
+        err.needsConfirm = true;
+        throw err;
+    }
+    async function signIn({ email, password }) {
+        const res = await client.auth.signInWithPassword({
+            email: String(email || '').trim(),
+            password: String(password || ''),
+        });
+        if (res.error) throw new Error(authMessage(res.error.message));
+        me = res.data && res.data.session ? res.data.session.user : null;
+        return res.data.session;
+    }
+    async function signOut() {
+        try { await client.auth.signOut(); } catch (e) { /* ignore */ }
+        me = null;
+    }
+
+    /* ---------- reads ---------- */
+    async function loadSnapshot() {
+        const [subjects, items, quizzes, questions, choices, progress, attempts, profiles] = await Promise.all([
+            client.from('subjects').select('*').order('created_at', { ascending: true }),
+            client.from('items').select('*').order('created_at', { ascending: true }),
+            client.from('quizzes').select('*'),
+            client.from('questions').select('*').order('position', { ascending: true }),
+            client.from('choices').select('*').order('position', { ascending: true }),
+            client.from('progress').select('*'),
+            client.from('exam_attempts').select('*').order('created_at', { ascending: false }).limit(200),
+            client.from('profiles').select('*'),
+        ]);
+        [subjects, items, quizzes, questions, choices, progress, attempts, profiles].forEach(r => unwrap(r));
+
+        const qsByQuiz = new Map();
+        (questions.data || []).forEach(q => {
+            if (!qsByQuiz.has(q.quiz_id)) qsByQuiz.set(q.quiz_id, []);
+            qsByQuiz.get(q.quiz_id).push(q);
+        });
+        const chByQ = new Map();
+        (choices.data || []).forEach(c => {
+            if (!chByQ.has(c.question_id)) chByQ.set(c.question_id, []);
+            chByQ.get(c.question_id).push(c);
+        });
+
+        const exams = (quizzes.data || []).map(qz => ({
+            id: qz.id,
+            title: qz.title || 'امتحان',
+            itemId: qz.item_id || null,
+            questions: (qsByQuiz.get(qz.id) || []).map(q => {
+                const opts = (chByQ.get(q.id) || []).map(c => c.text);
+                const type = q.type === 'tf' ? 'tf' : 'mcq';
+                let answer = q.answer;
+                if (type === 'tf') answer = String(q.answer) === 'true';
+                else answer = Number(q.answer) || 0;
+                return { id: q.id, type, text: q.text || '', explain: q.explain || '', answer, options: opts };
+            }),
+        }));
+
+        const quizByItem = new Map();
+        exams.forEach(ex => { if (ex.itemId) quizByItem.set(ex.itemId, ex.id); });
+
+        const prog = new Map();
+        (progress.data || []).forEach(p => prog.set(p.item_id, p));
+
+        const doc = {
+            v: 1,
+            subjects: (subjects.data || []).map(s => ({
+                id: s.id, name: s.name, icon: s.icon || 'book', color: s.color || '#0f766e',
+                createdAt: Date.parse(s.created_at) || Date.now(),
+            })),
+            items: (items.data || []).map(it => {
+                const p = prog.get(it.id) || {};
+                return {
+                    id: it.id, subjectId: it.subject_id, section: it.section, kind: it.kind,
+                    title: it.title || '',
+                    text: it.body || undefined, url: it.url || undefined,
+                    name: it.file_name || undefined, size: it.file_size || undefined,
+                    mime: it.mime || undefined, fileKind: it.file_kind || undefined,
+                    examId: quizByItem.get(it.id) || undefined,
+                    done: !!p.completed, doneAt: p.updated_at ? Date.parse(p.updated_at) : null,
+                    watched: !!p.watched, posSeconds: Number(p.position_seconds) || 0,
+                    createdAt: Date.parse(it.created_at) || Date.now(),
+                };
+            }),
+            exams,
+            attempts: (attempts.data || []).map(a => ({
+                id: a.id, itemId: a.item_id, score: a.score, total: a.total,
+                percent: a.percent, at: Date.parse(a.created_at) || Date.now(),
+            })),
+            profiles: (profiles.data || []).map(p => ({ id: p.id, name: p.display_name || '', role: p.role || 'viewer' })),
+        };
+        return doc;
+    }
+
+    /* ---------- writes ---------- */
+    async function upsertSubject(s) {
+        unwrap(await client.from('subjects').upsert({
+            id: s.id, name: s.name, icon: s.icon || 'book', color: s.color || '#0f766e',
+            created_at: iso(s.createdAt),
+        }), 'subject');
+    }
+    async function deleteSubject(id) {
+        unwrap(await client.from('subjects').delete().eq('id', id), 'delete subject');
+    }
+    async function upsertItem(it, exam) {
+        const row = {
+            id: it.id, subject_id: it.subjectId, section: it.section, kind: it.kind,
+            title: it.title || '', body: it.kind === 'text' ? (it.text || '') : null,
+            url: it.kind === 'link' ? (it.url || '') : null,
+            file_path: it.cloudPath || null, file_name: it.name || null,
+            file_size: it.size || null, mime: it.mime || null, file_kind: it.fileKind || null,
+            created_at: iso(it.createdAt),
+        };
+        unwrap(await client.from('items').upsert(row), 'item');
+        if (exam && exam.questions) {
+            unwrap(await client.from('quizzes').upsert({ id: exam.id, item_id: it.id, title: exam.title || it.title || 'امتحان' }), 'quiz');
+            const qRows = [], cRows = [];
+            exam.questions.forEach((q, qi) => {
+                qRows.push({
+                    id: q.id, quiz_id: exam.id, position: qi, type: q.type || 'mcq',
+                    text: q.text || '', answer: q.type === 'tf' ? String(!!q.answer) : String(Number(q.answer) || 0),
+                    explain: q.explain || '',
+                });
+                (q.options || []).forEach((o, oi) => cRows.push({ id: q.id + '-' + oi, question_id: q.id, position: oi, text: String(o) }));
+            });
+            if (qRows.length) unwrap(await client.from('questions').upsert(qRows), 'questions');
+            if (cRows.length) unwrap(await client.from('choices').upsert(cRows), 'choices');
+            const qIds = qRows.map(q => q.id);
+            unwrap(await client.from('questions').delete().eq('quiz_id', exam.id).not('id', 'in', '(' + qIds.join(',') + ')'), 'prune questions');
+        }
+    }
+    async function deleteItem(it) {
+        unwrap(await client.from('items').delete().eq('id', it.id), 'delete item');
+    }
+    async function saveProgress(itemId, patch) {
+        if (!me) return;
+        const row = Object.assign({
+            user_id: me.id, item_id: itemId, updated_at: new Date().toISOString(),
+        }, patch || {});
+        unwrap(await client.from('progress').upsert(row, { onConflict: 'user_id,item_id' }), 'progress');
+    }
+    async function saveAttempt(itemId, score, total, percent) {
+        if (!me) return;
+        unwrap(await client.from('exam_attempts').insert({
+            user_id: me.id, item_id: itemId, score, total, percent,
+        }), 'attempt');
+    }
+
+    /* files go to the public bucket so they open on every device */
+    const BUCKET = 'er-files';
+    function storageMessage(status, body) {
+        const raw = String(body || '');
+        if (/exceeded the maximum allowed size|payload too large/i.test(raw) || status === 413) return 'الملف أكبر من الحد المسموح على السيرفر';
+        if (/quota|storage limit|insufficient/i.test(raw)) return 'مساحة التخزين على السيرفر خلصت';
+        if (status === 403 || /row-level security|unauthorized|permission/i.test(raw)) return 'مش مسموح ترفع الملف ده — اتأكد إنك داخل بحساب';
+        if (status === 401) return 'الجلسة انتهت — سجّل دخول تاني';
+        if (status === 409) return 'الملف موجود بالفعل — جرّب تاني';
+        if (status === 0) return 'مش قادر أوصل للسيرفر أثناء الرفع';
+        try { const j = JSON.parse(raw); return j.message || j.error || ('فشل الرفع (' + status + ')'); } catch (e) { return 'فشل الرفع (' + status + ')'; }
+    }
+    /* XHR instead of storage.upload so the screen can show real progress */
+    async function uploadWithProgress(itemId, blob, name, onProgress) {
+        if (!me) throw new Error('محتاج تسجيل دخول عشان الملف يترفع');
+        const res = await client.auth.getSession();
+        const token = res && res.data && res.data.session ? res.data.session.access_token : null;
+        if (!token) throw new Error('الجلسة انتهت — سجّل دخول تاني');
+        const path = me.id + '/' + itemId + '-' + String(name || 'file').replace(/[^\w.\-]+/g, '_');
+        await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', url + '/storage/v1/object/' + BUCKET + '/' + path);
+            xhr.setRequestHeader('apikey', key);
+            xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+            xhr.setRequestHeader('x-upsert', 'true');
+            xhr.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
+            xhr.upload.onprogress = (ev) => {
+                if (onProgress && ev.lengthComputable) onProgress(ev.loaded, ev.total);
+            };
+            xhr.onload = () => {
+                if (xhr.status >= 200 && xhr.status < 300) resolve();
+                else reject(new Error(storageMessage(xhr.status, xhr.responseText)));
+            };
+            xhr.onerror = () => reject(new Error(storageMessage(0, '')));
+            xhr.ontimeout = () => reject(new Error('الرفع واخد وقت طويل — جرّب تاني'));
+            xhr.send(blob);
+        });
+        const pub = client.storage.from(BUCKET).getPublicUrl(path);
+        return { path, url: pub && pub.data ? pub.data.publicUrl : null };
+    }
+    function publicUrl(path) {
+        if (!path) return null;
+        const pub = client.storage.from(BUCKET).getPublicUrl(path);
+        return pub && pub.data ? pub.data.publicUrl : null;
+    }
+    async function signedUrl(path, seconds) {
+        if (!path) return null;
+        try {
+            const res = await client.storage.from(BUCKET).createSignedUrl(path, seconds || 604800);
+            if (res && res.data && res.data.signedUrl) return res.data.signedUrl;
+        } catch (e) { /* public bucket handles it */ }
+        return null;
+    }
+
+    return {
+        client, url, key,
+        session, signIn, signUp, signOut,
+        loadSnapshot,
+        upsertSubject, deleteSubject, upsertItem, deleteItem,
+        saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
+        get userId() { return me ? me.id : null; },
+        get email() { return me ? me.email : null; },
+    };
+}
