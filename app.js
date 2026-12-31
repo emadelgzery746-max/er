@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.25';
+export const APP_VERSION = '3.14.26';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1080,6 +1080,27 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         if (/^[a-z]{5,}$/.test(letters) && !/[aeiouy]/.test(letters)) return 'ده مش اسم — اكتب اسمك الحقيقي';
         return '';
     }
+
+    /* رسائل الدخول بالعربي + إظهار الخطأ حتى لو التركيز جوه خانة (من غير ما نمسح المكتوب) */
+    function authErrMsg(e) {
+        const m = String((e && e.message) || '');
+        if (/invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر غلط — جرّب تاني';
+        if (/email not confirmed/i.test(m)) return 'لازم تأكد إيميلك الأول — بص على صندوق الوارد';
+        if (/user already registered|already been registered/i.test(m)) return 'الإيميل ده متسجل قبل كده — جرّب تدخل';
+        if (/password should be at least|password is too short/i.test(m)) return 'كلمة السر 8 حروف على الأقل';
+        if (/rate limit|too many requests/i.test(m)) return 'محاولات كتير في وقت قصير — استنى شوية وجرّب تاني';
+        if (/network|fetch|timeout/i.test(m)) return 'السيرفر مش بيرد — اتأكد من النت وجرّب تاني';
+        return m || 'مش قادر أدخل دلوقتي — جرّب تاني';
+    }
+    function showAuthError(msg) {
+        cloudState.error = msg;
+        try {
+            const ae = document.activeElement;
+            if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && String(ae.id || '').indexOf('au-') === 0) ae.blur();
+        } catch (e) {}
+        ui.pendingRender = false;
+        render();
+    }
     async function doSignUp({ name, email, pass }) {
         cloudState.busy = true; cloudState.error = ''; render();
         try {
@@ -1098,8 +1119,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             render();
         } catch (e) {
             cloudState.busy = false;
-            cloudState.error = e.message || 'مش قادر أعمل الحساب';
-            render();
+            showAuthError(authErrMsg(e) || 'مش قادر أعمل الحساب');
         }
     }
 
@@ -1129,8 +1149,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
                 render();
             } catch (e) {
                 cloudState.busy = false;
-                cloudState.error = e.message || 'مش قادر أبعت الرسالة';
-                render();
+                showAuthError(authErrMsg(e) || 'مش قادر أبعت الرسالة');
             }
             return;
         }
@@ -1151,8 +1170,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
                 render();
             } catch (e) {
                 cloudState.busy = false;
-                cloudState.error = e.message || 'مش قادر أغيّر كلمة السر';
-                render();
+                showAuthError(authErrMsg(e) || 'مش قادر أغيّر كلمة السر');
             }
             return;
         }
@@ -1182,8 +1200,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             render();
         } catch (e) {
             cloudState.busy = false;
-            cloudState.error = e.message || 'مش قادر أسجّل الدخول';
-            render();
+            showAuthError(authErrMsg(e) || 'مش قادر أسجّل الدخول');
         }
     }
 
