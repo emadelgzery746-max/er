@@ -713,3 +713,20 @@ body {
 .st-subject-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .st-subject-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: var(--st-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* subject sections: a vertical list, every section visible without scrolling */
+.st-section-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px; }
+.st-section-row { display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 12px 14px; border-radius: 14px; border: 1px solid var(--st-line);
+  background: var(--st-surface); color: var(--st-ink); font: inherit; font-size: 14px; font-weight: 600;
+  text-align: right; cursor: pointer; transition: border-color .15s, background .15s; }
+.st-section-row:active { transform: scale(.995); }
+.st-section-row[aria-selected="true"] { border-color: var(--st-accent); background: var(--st-accent-soft, #e6f2ef); color: var(--st-accent); }
+.st-section-ico { display: inline-flex; width: 30px; height: 30px; border-radius: 9px; align-items: center; justify-content: center;
+  background: var(--st-surface-2); color: var(--st-accent); flex: none; }
+.st-section-row[aria-selected="true"] .st-section-ico { background: var(--st-surface); }
+.st-section-name { flex: 1; min-width: 0; }
+.st-section-count { flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
+  background: var(--st-surface-2); color: var(--st-muted); font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; }
+.st-section-chev { flex: none; color: var(--st-muted); opacity: .55; display: inline-flex; }
