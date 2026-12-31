@@ -855,3 +855,7 @@ body {
 .st-help { width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--st-line); background: var(--st-surface);
   color: var(--st-muted); font-size: 11px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center;
   justify-content: center; cursor: pointer; padding: 0; }
+
+/* section description line */
+.st-section-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.st-section-desc { font-size: 11px; color: var(--st-muted); font-weight: 400; line-height: 1.35; }
