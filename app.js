@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.5.3';
+export const APP_VERSION = '3.5.4';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -978,7 +978,7 @@ export function createStudyApp(options) {
   <div class="st-hero-text">
     <p class="st-eyebrow">${icon('spark')} مكتبتك الشخصية</p>
     <h2>ابدأ من أول مادة</h2>
-    <p class="st-hero-sub">كل مادة ليها ٥ أقسام: المحاضرات، الملخصات، مفتاح البصمجة، الامتحانات، الواجب. الملفات بتتخزن على جهازك ومفيش أي رفع على سيرفر.</p>
+    <p class="st-hero-sub">كل مادة ليها ٤ أقسام: شرح المحاضرات، الملخصات، البصمجة، والأسئلة. الملفات بتتخزن على حسابك وعلى جهازك.</p>
   </div>
 </section>
 <div class="st-empty">
