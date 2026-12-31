@@ -33,6 +33,9 @@ function authMessage(msg, fallback, code) {
         return 'طلبات كتير في وقت قصير — استنى دقيقة وجرّب تاني.';
     }
     if (c === 'signup_disabled') return 'التسجيل مقفول على المشروع ده.';
+    if (/jwt is not valid|invalid jwt|token has expired|invalid claim|invalid token/i.test(m)) {
+        return 'لينك تغيير كلمة السر مش صالح أو انتهت مدته — اطلب لينك جديد من «نسيت كلمة السر».';
+    }
     if (c === 'email_address_invalid' || /email address .* is invalid/i.test(m)) return 'الإيميل ده مش صالح — اتأكد إنه مكتوب صح.';
     if (/failed to fetch|networkerror|load failed/i.test(m)) return 'مش قادر أوصل للسيرفر — اتأكد من النت.';
     return m || fallback || 'حصل خطأ';
