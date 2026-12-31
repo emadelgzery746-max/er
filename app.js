@@ -1,0 +1,2495 @@
+/* ==========================================================================
+   مكتبة المذاكرة — Study Library
+   A local-first study library: subjects, five fixed sections, files/text/links
+   and interactive exams. No server: everything stays on the device.
+   ========================================================================== */
+
+import { SEED } from './seed.js';
+import { createCloud, DEFAULT_CLOUD } from './supabase.js';
+import { ICON_DATA_URI } from './icon.js';
+
+export const APP_NAME = 'ER';
+export const APP_TITLE = 'ER — مكتبة المذاكرة';
+export const APP_TAGLINE = 'مكتبة المذاكرة';
+export const APP_VERSION = '1.2.0';
+
+export const SECTIONS = [
+    { id: 'lectures',  name: 'المحاضرات',       short: 'محاضرات', icon: 'book' },
+    { id: 'summaries', name: 'الملخصات',        short: 'ملخصات',  icon: 'layers' },
+    { id: 'basma',     name: 'مفتاح البصمجة',   short: 'البصمجة', icon: 'key' },
+    { id: 'exams',     name: 'الامتحانات',      short: 'امتحانات',icon: 'clipboard' },
+    { id: 'homework',  name: 'الواجب',          short: 'واجب',    icon: 'pen' },
+];
+const SECTION = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
+
+const KINDS = {
+    file: { name: 'ملف', icon: 'file' },
+    text: { name: 'نص', icon: 'text' },
+    link: { name: 'لينك', icon: 'link' },
+    exam: { name: 'امتحان تفاعلي', icon: 'clipboard' },
+    json: { name: 'امتحان جاهز (JSON)', icon: 'upload' },
+};
+
+/* ---------- tiny helpers ---------- */
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ESCAPES[c]);
+const uid = p => (p || 'x') + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
+const nowTs = () => Date.now();
+
+function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' بايت';
+    const units = ['ك.ب', 'م.ب', 'ج.ج'];
+    let v = n / 1024, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10) + ' ' + units[i];
+}
+function fmtDate(ts) {
+    try { return new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'long' }).format(new Date(ts)); }
+    catch (e) { return ''; }
+}
+function fmtTime(ts) {
+    try { return new Intl.DateTimeFormat('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ts)); }
+    catch (e) { return ''; }
+}
+function norm(s) {
+    return String(s || '').toLowerCase()
+        .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+        .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+        .replace(/\s+/g, ' ').trim();
+}
+function pct(a, b) { return b > 0 ? Math.round((a / b) * 100) : 0; }
+function fileKind(mime, name) {
+    const m = String(mime || ''), n = String(name || '').toLowerCase();
+    if (m.startsWith('image/') || /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/.test(n)) return 'image';
+    if (m.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/.test(n)) return 'video';
+    if (m.startsWith('audio/') || /\.(mp3|wav|m4a|ogg)$/.test(n)) return 'audio';
+    if (m === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
+    if (m.startsWith('text/') || /\.(txt|md|csv)$/.test(n)) return 'text';
+    return 'file';
+}
+function assetUrl(path) {
+    if (!path) return path;
+    if (/^(https?:|data:|blob:)/i.test(path)) return path;
+    try {
+        const lease = new URLSearchParams(location.search).get('lease');
+        if (lease && !/[?&]lease=/.test(path)) return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'lease=' + encodeURIComponent(lease);
+    } catch (e) {}
+    return path;
+}
+
+function fileIcon(kind) {
+    return kind === 'image' ? 'image' : kind === 'video' ? 'video' : kind === 'audio' ? 'audio'
+        : kind === 'pdf' ? 'pdf' : kind === 'text' ? 'text' : 'file';
+}
+
+/* ---------- icons (24×24, stroke) ---------- */
+const ICONS = {
+    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    layers: '<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>',
+    key: '<circle cx="7.5" cy="15.5" r="3.5"/><path d="M10.4 12.6 20 3"/><path d="M16.5 3H20v3.5"/>',
+    clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
+    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+    text: '<path d="M4 6h16M4 12h12M4 18h8"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="m21 15-5-5L5 21"/>',
+    video: '<rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3z"/>',
+    audio: '<path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="3"/><circle cx="16.5" cy="16" r="3"/>',
+    pdf: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 14h1.5a1.5 1.5 0 0 1 0 3H8v-3zm0 3v2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.2-4.2"/>',
+    settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 2.6 15H2.5a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 2.6h.1a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 17 4.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1z"/>',
+    moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    open: '<path d="M14 3h7v7"/><path d="M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    back: '<path d="m9 18 6-6-6-6"/>',
+    play: '<path d="M8 5v14l11-7z"/>',
+    chart: '<path d="M3 3v18h18"/><path d="m7 15 3-4 3 3 4-6"/>',
+    share: '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/>',
+    upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 3h16"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    spark: '<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M18 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    dots: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17.5h.01"/>',
+    install: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    cloud: '<path d="M17.5 19a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 11.3 3.4 3.4 0 0 0 7 19z"/>',
+    user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+};
+function icon(name, cls) {
+    const body = ICONS[name] || ICONS.file;
+    return '<svg class="st-ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+}
+
+/* ---------- storage ---------- */
+const DB_NAME = 'study-library';
+const DB_VER = 1;
+
+function withTimeout(promise, ms, label) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error((label || 'operation') + ' timeout')), ms);
+        promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
+    });
+}
+
+function openIDB() {
+    return withTimeout(new Promise((resolve, reject) => {
+        let req;
+        try { req = indexedDB.open(DB_NAME, DB_VER); } catch (e) { reject(e); return; }
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+            if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('indexedDB'));
+        req.onblocked = () => reject(new Error('indexedDB blocked'));
+    }), 3500, 'indexedDB');
+}
+function idbGet(db, store, key) {
+    return withTimeout(new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readonly');
+        const rq = tx.objectStore(store).get(key);
+        rq.onsuccess = () => resolve(rq.result);
+        rq.onerror = () => reject(rq.error);
+    }), 3500, 'indexedDB read');
+}
+function idbPut(db, store, key, value) {
+    return withTimeout(new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    }), 8000, 'indexedDB write');
+}
+function idbDel(db, store, key) {
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+/* Device storage: IndexedDB for state + file bytes, localStorage fallback,
+   memory as the last resort. */
+function deviceStorage() {
+    const memBlobs = new Map();
+    let db = null;
+    let mode = 'memory';
+    let lsKey = 'study-library.v1';
+
+    return {
+        kind: 'device',
+        async init() {
+            try {
+                db = await openIDB();
+                await idbGet(db, 'kv', 'probe');
+                mode = 'idb';
+            } catch (e) {
+                db = null;
+                try {
+                    localStorage.setItem('study-library.probe', '1');
+                    localStorage.removeItem('study-library.probe');
+                    mode = 'ls';
+                } catch (e2) { mode = 'memory'; }
+            }
+            return mode;
+        },
+        get mode() { return mode; },
+        async load() {
+            if (mode === 'idb') { try { return await idbGet(db, 'kv', 'state'); } catch (e) { return null; } }
+            if (mode === 'ls') { try { const raw = localStorage.getItem(lsKey); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+            return null;
+        },
+        async save(state) {
+            if (mode === 'idb') { await idbPut(db, 'kv', 'state', state); return; }
+            if (mode === 'ls') { localStorage.setItem(lsKey, JSON.stringify(state)); return; }
+            throw new Error('no storage');
+        },
+        async putBlob(id, blob) {
+            memBlobs.set(id, blob);
+            if (mode === 'idb') { await idbPut(db, 'blobs', id, blob); }
+        },
+        async getBlob(id) {
+            if (mode === 'idb') { try { const b = await idbGet(db, 'blobs', id); if (b) return b; } catch (e) {} }
+            return memBlobs.get(id) || null;
+        },
+        async delBlob(id) {
+            memBlobs.delete(id);
+            if (mode === 'idb') { try { await idbDel(db, 'blobs', id); } catch (e) {} }
+        },
+        async estimate() {
+            try { return await navigator.storage.estimate(); } catch (e) { return null; }
+        },
+        async persist() {
+            try { return await navigator.storage.persist(); } catch (e) { return false; }
+        },
+        blobsPersistent: () => mode === 'idb',
+    };
+}
+
+/* Hosted storage: the viewer bridge keeps a small JSON document on the device;
+   file bytes live in memory for the session only. */
+function hostedStorage(bridge) {
+    const memBlobs = new Map();
+    return {
+        kind: 'hosted',
+        async init() { return bridge && bridge.available ? 'viewer' : 'memory'; },
+        get mode() { return bridge && bridge.available ? 'viewer' : 'memory'; },
+        async load() {
+            try {
+                const raw = bridge && bridge.read ? bridge.read() : null;
+                return raw ? JSON.parse(raw) : null;
+            } catch (e) { return null; }
+        },
+        async save(state) {
+            if (!bridge || !bridge.write) throw new Error('no storage');
+            bridge.write(JSON.stringify(state));
+        },
+        async putBlob(id, blob) { memBlobs.set(id, blob); },
+        async getBlob(id) { return memBlobs.get(id) || null; },
+        async delBlob(id) { memBlobs.delete(id); },
+        async estimate() { return null; },
+        async persist() { return false; },
+        blobsPersistent: () => false,
+    };
+}
+
+/* ==========================================================================
+   The app
+   ========================================================================== */
+
+export function createStudyApp(options) {
+    const mount = options.mount;
+    const mode = options.mode || 'standalone';
+    const bridge = options.bridge || null;
+    let storage = mode === 'hosted' ? hostedStorage(bridge) : deviceStorage();
+    let serverCfg = { url: '', key: '', enabled: false };
+    const SERVER_KEY = 'study-library.server.v1';
+    function loadServerCfg() {
+        try {
+            const raw = localStorage.getItem(SERVER_KEY);
+            if (raw) return Object.assign({ url: '', key: '', enabled: false }, JSON.parse(raw));
+        } catch (e) {}
+        return Object.assign({ url: '', key: '', enabled: false }, serverCfg);
+    }
+    function saveServerCfg(cfg) {
+        serverCfg = cfg;
+        try { localStorage.setItem(SERVER_KEY, JSON.stringify(cfg)); } catch (e) {}
+    }
+
+    const data = {
+        v: 1,
+        subjects: [],
+        items: [],
+        exams: [],
+        attempts: [],
+        cloudAuth: {},
+        settings: { theme: 'light', welcomed: false, cloud: Object.assign({ enabled: true }, DEFAULT_CLOUD) },
+        createdAt: nowTs(),
+        updatedAt: nowTs(),
+    };
+    const ui = {
+        screen: 'library',
+        subjectId: null,
+        tab: 'lectures',
+        query: '',
+        ready: false,
+        saveState: '',
+        examRun: null,
+        blobUrls: new Map(),
+        hasSeed: false,
+        authTab: 'in',
+        authDraft: { name: '', email: '' },
+    };
+    const state = { destroyed: false, saveTimer: 0 };
+    const cloudState = { client: null, ready: false, user: null, role: '', profiles: [], error: '', syncedAt: 0, busy: false };
+    const MAX_UPLOAD = 50 * 1024 * 1024;
+    const uploads = [];
+
+    /* ---------- data helpers ---------- */
+    const subjectById = id => data.subjects.find(s => s.id === id) || null;
+    const itemById = id => data.items.find(i => i.id === id) || null;
+    const examById = id => data.exams.find(e => e.id === id) || null;
+    const itemsOf = (subjectId, section) => data.items.filter(i => i.subjectId === subjectId && (!section || i.section === section));
+    const examOfItem = it => (it && it.examId ? examById(it.examId) : null);
+
+    function subjectProgress(subjectId) {
+        const list = itemsOf(subjectId);
+        return { total: list.length, done: list.filter(i => i.done).length, percent: pct(list.filter(i => i.done).length, list.length) };
+    }
+    function overallProgress() {
+        return { total: data.items.length, done: data.items.filter(i => i.done).length, percent: pct(data.items.filter(i => i.done).length, data.items.length) };
+    }
+    function countIn(subjectId, section) { return itemsOf(subjectId, section).length; }
+
+    /* ---------- mutations ---------- */
+    function touch() { data.updatedAt = nowTs(); scheduleSave(); }
+
+    function addSubject({ name, icon: ico, color }) {
+        const s = { id: uid('s'), name: (name || 'مادة بدون اسم').trim(), icon: ico || 'book', color: color || '#0f766e', createdAt: nowTs() };
+        data.subjects.push(s); touch();
+        push(() => cloudState.client.upsertSubject(s));
+        return s;
+    }
+    function updateSubject(id, patch) {
+        const s = subjectById(id); if (!s) return;
+        Object.assign(s, patch); touch();
+        push(() => cloudState.client.upsertSubject(s));
+    }
+    function deleteSubject(id) {
+        const items = itemsOf(id);
+        items.forEach(it => removeItemFiles(it));
+        data.items = data.items.filter(i => i.subjectId !== id);
+        data.subjects = data.subjects.filter(s => s.id !== id);
+        if (ui.subjectId === id) go('#/library');
+        touch();
+        push(() => cloudState.client.deleteSubject(id));
+    }
+    function removeItemFiles(it) {
+        if (it.kind === 'file' && it.blobId) { storage.delBlob(it.blobId).catch(() => {}); }
+        if (it.kind === 'exam' && it.examId) { data.exams = data.exams.filter(e => e.id !== it.examId); }
+    }
+    async function addItem(subjectId, section, fields) {
+        const it = Object.assign({
+            id: uid('i'), subjectId, section, kind: 'file', title: '', done: false, createdAt: nowTs(),
+        }, fields);
+        if (it.kind === 'file' && it.src) {
+            it.name = it.name || it.src.split('/').pop();
+            it.mime = it.mime || '';
+            it.fileKind = fileKind(it.mime, it.name);
+            it.size = it.size || 0;
+            if (!it.title) it.title = it.name.replace(/\.[^.]+$/, '');
+        }
+        if (it.kind === 'file' && it.file) {
+            const blob = it.file;
+            const blobId = uid('b');
+            await storage.putBlob(blobId, blob);
+            if (cloudState.user) {
+                if (blob.size > MAX_UPLOAD) {
+                    toast('«' + (blob.name || it.title) + '» أكبر من 50 ميجا — اتحفظ على الجهاز بس', 'error');
+                } else {
+                    startUpload(it, blob);
+                }
+            }
+            it.blobId = blobId;
+            it.name = blob.name || it.title;
+            it.size = blob.size;
+            it.mime = blob.type || '';
+            it.fileKind = fileKind(blob.type, blob.name);
+            if (!it.title) it.title = (blob.name || 'ملف').replace(/\.[^.]+$/, '');
+        }
+        delete it.file;
+        if (it.kind === 'exam' && it.exam) {
+            const exam = it.exam;
+            exam.id = exam.id || uid('e');
+            data.exams.push(exam);
+            it.examId = exam.id;
+            delete it.exam;
+            if (!it.title) it.title = exam.title;
+        }
+        data.items.push(it); touch();
+        pushItem(it);
+        return it;
+    }
+    function pushItem(it) {
+        const ex = it.examId ? examById(it.examId) : null;
+        push(() => cloudState.client.upsertItem(it, ex));
+    }
+    function updateItem(id, patch) {
+        const it = itemById(id); if (!it) return;
+        Object.assign(it, patch); touch();
+        pushItem(it);
+    }
+    function deleteItem(id) {
+        const it = itemById(id); if (!it) return;
+        removeItemFiles(it);
+        data.items = data.items.filter(i => i.id !== id);
+        touch();
+        push(() => cloudState.client.deleteItem(it));
+    }
+    function toggleDone(id) {
+        const it = itemById(id); if (!it) return;
+        it.done = !it.done; it.doneAt = it.done ? nowTs() : null; touch();
+        push(() => cloudState.client.saveProgress(it.id, { completed: !!it.done }));
+    }
+
+    function recordScore(itemId, percent, correct, total) {
+        const it = itemById(itemId); if (!it) return;
+        const s = it.scores || { best: 0, last: 0, attempts: 0 };
+        s.last = percent; s.attempts = (s.attempts || 0) + 1; s.best = Math.max(s.best || 0, percent); s.lastAt = nowTs();
+        it.scores = s; touch();
+        const attempt = { id: uid('a'), itemId, score: correct || 0, total: total || 0, percent, at: nowTs() };
+        data.attempts = [attempt].concat(data.attempts || []).slice(0, 200);
+        push(() => cloudState.client.saveAttempt(itemId, attempt.score, attempt.total, attempt.percent));
+    }
+
+    /* ---------- persistence ---------- */
+    function scheduleSave() {
+        if (state.saveTimer) clearTimeout(state.saveTimer);
+        state.saveTimer = setTimeout(() => { state.saveTimer = 0; void saveNow(); }, 250);
+    }
+    async function saveNow() {
+        try {
+            let doc = data;
+            if (storage.kind === 'hosted') {
+                doc = Object.assign({}, data, {
+                    exams: data.exams.map(e => (e.seeded ? { id: e.id, title: e.title, seeded: true, questions: [] } : e)),
+                });
+            }
+            await storage.save(doc);
+            if (ui.saveState !== 'saved') { ui.saveState = 'saved'; paintSaveBadge(); }
+        } catch (e) {
+            ui.saveState = 'error'; paintSaveBadge();
+        }
+    }
+    function paintSaveBadge() {
+        const el = mount.querySelector('.st-save-badge');
+        if (!el) return;
+        el.dataset.state = ui.saveState;
+        el.textContent = ui.saveState === 'error' ? 'الحفظ مش متاح دلوقتي' : '';
+    }
+
+
+    /* ---------- cloud (Supabase) ---------- */
+    function withTimeout(promise, ms, message) {
+        return Promise.race([
+            Promise.resolve(promise),
+            new Promise((resolve, reject) => setTimeout(() => reject(new Error(message || 'السيرفر مش بيرد')), ms)),
+        ]);
+    }
+    function cloudCfg() {
+        const c = (data.settings && data.settings.cloud) || {};
+        const url = String(c.url || DEFAULT_CLOUD.url).trim();
+        const key = String(c.key || DEFAULT_CLOUD.key).trim();
+        return { url, key, enabled: c.enabled !== false && !!url && !!key };
+    }
+    /* supabase-js keeps its session through this store: device storage normally,
+       the viewer bridge when the page runs inside the hosted File */
+    /* supabase-js keeps its session here: the app's own saved document, so the
+       session survives closing the app (device storage, or the viewer bridge
+       when the page runs inside the hosted File) */
+    function authStore() {
+        return {
+            getItem(k) {
+                const box = data.cloudAuth || {};
+                return Object.prototype.hasOwnProperty.call(box, k) ? box[k] : null;
+            },
+            setItem(k, v) {
+                data.cloudAuth = data.cloudAuth || {};
+                data.cloudAuth[k] = String(v);
+                scheduleSave();
+            },
+            removeItem(k) {
+                if (data.cloudAuth) delete data.cloudAuth[k];
+                scheduleSave();
+            },
+        };
+    }
+    function cloudFail(e) {
+        const msg = e && e.message ? e.message : 'خطأ غير معروف';
+        cloudState.error = 'مش قادر أحفظ على السيرفر: ' + msg;
+        ui.saveState = 'error';
+        paintSaveBadge();
+        render();
+    }
+    function push(fn) {
+        if (!cloudState.client || !cloudState.user) return;
+        Promise.resolve().then(fn).catch(cloudFail);
+    }
+    function isAdmin() { return cloudState.role === 'admin'; }
+
+    async function initCloud() {
+        const cfg = cloudCfg();
+        if (!cfg.enabled) { cloudState.ready = false; cloudState.client = null; return; }
+        try {
+            cloudState.client = createCloud({ url: cfg.url, key: cfg.key, storage: authStore() });
+            const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
+            cloudState.ready = true;
+            cloudState.user = sess ? sess.user : null;
+            cloudState.error = '';
+            if (cloudState.user) await pullCloud();
+        } catch (e) {
+            cloudState.ready = false;
+            cloudState.error = 'السيرفر مش متاح دلوقتي — التطبيق شغال من النسخة المحفوظة على جهازك.';
+        }
+    }
+
+    async function pullCloud() {
+        if (!cloudState.client || !cloudState.user) return false;
+        try {
+            const doc = await withTimeout(cloudState.client.loadSnapshot(), 20000, 'السيرفر مش بيرد — جرّب تاني');
+            data.subjects = doc.subjects;
+            data.items = doc.items;
+            data.exams = doc.exams;
+            data.attempts = doc.attempts;
+            cloudState.profiles = doc.profiles;
+            const mine = doc.profiles.find(x => x.id === cloudState.user.id);
+            cloudState.role = mine ? mine.role : 'viewer';
+            cloudState.error = '';
+            cloudState.syncedAt = nowTs();
+            touch();
+            render();
+            return true;
+        } catch (e) {
+            cloudState.error = 'مش قادر أجيب البيانات من السيرفر: ' + (e.message || '');
+            render();
+            return false;
+        }
+    }
+
+    async function authSubmit() {
+        if (!cloudState.client) { toast('السيرفر مش متظبط', 'error'); return; }
+        const box = mount.querySelector('.st-auth-form');
+        if (!box) return;
+        const q = sel => { const el = box.querySelector(sel); return el ? el.value : ''; };
+        const name = q('#au-name');
+        const email = q('#au-email');
+        const pass = q('#au-pass');
+        const tab = ui.authTab || 'in';
+        ui.authDraft = { name, email };
+        if (!email.trim() || !pass) { toast('اكتب الإيميل وكلمة السر', 'error'); return; }
+        cloudState.busy = true; cloudState.error = ''; render();
+        try {
+            if (tab === 'up') await withTimeout(cloudState.client.signUp({ email, password: pass, name }), 25000, 'السيرفر مش بيرد — جرّب تاني');
+            else await withTimeout(cloudState.client.signIn({ email, password: pass }), 25000, 'السيرفر مش بيرد — جرّب تاني');
+            const sess = await withTimeout(cloudState.client.session(), 8000, 'السيرفر مش بيرد');
+            cloudState.user = sess ? sess.user : null;
+            cloudState.busy = false;
+            await pullCloud();
+            toast('تم تسجيل الدخول');
+            go('#/library');
+            render();
+        } catch (e) {
+            cloudState.busy = false;
+            cloudState.error = e.message || 'مش قادر أسجّل الدخول';
+            render();
+        }
+    }
+
+    async function cloudSignOut() {
+        try { if (cloudState.client) await cloudState.client.signOut(); } catch (e) {}
+        cloudState.user = null; cloudState.role = ''; cloudState.profiles = [];
+        data.attempts = [];
+        toast('خرجت من الحساب');
+        render();
+    }
+
+    function adminLabel() {
+        const admins = (cloudState.profiles || []).filter(p => p.role === 'admin');
+        if (!admins.length) return 'مفيش أدمن متسجل لسه — أول حساب يتعمل بيبقى أدمن.';
+        return admins.map(a => a.name || a.id.slice(0, 8)).join('، ');
+    }
+
+    function accountPanelHTML() {
+        const cfg = cloudCfg();
+        if (!cfg.enabled) {
+            return `<div class="st-panel"><p class="st-muted">السيرفر مش متظبط. حط رابط المشروع والمفتاح من "إعدادات السيرفر".</p>
+  <button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر</button></div>`;
+        }
+        if (!cloudState.user) {
+            return `<div class="st-panel">
+  <p class="st-muted">مش داخل بحساب. سجّل دخولك عشان مكتبتك وتقدمك يتحفظوا على السيرفر ويظهروا على أي جهاز.</p>
+  <button class="st-btn st-btn-primary" data-act="nav" data-screen="account">${icon('user')} تسجيل الدخول / حساب جديد</button>
+  <p class="st-muted st-small">أول حساب يتعمل بيبقى الأدمن. الأدمن الحالي: ${esc(adminLabel())}</p>
+</div>`;
+        }
+        const role = cloudState.role === 'admin' ? 'أدمن' : 'مشاهد';
+        return `<div class="st-panel">
+  <div class="st-row-between">
+    <div><strong>${esc(cloudState.user.email || '')}</strong><p class="st-muted">${esc(role)} · ${esc(cfg.url.replace(/^https?:\/\//, ''))}</p></div>
+    <span class="st-chip" style="--c:#0f766e">${icon(cloudState.role === 'admin' ? 'key' : 'user')}</span>
+  </div>
+  <p class="st-muted st-small">الأدمن: ${esc(adminLabel())}</p>
+  ${cloudState.syncedAt ? `<p class="st-muted st-small">آخر مزامنة: ${esc(fmtTime(cloudState.syncedAt))}</p>` : ''}
+  <div class="st-panel-actions">
+    <button class="st-btn st-btn-soft" data-act="cloud-refresh">${icon('download')} تحديث من السيرفر</button>
+    <button class="st-btn st-btn-ghost" data-act="cloud-signout">تسجيل خروج</button>
+  </div>
+</div>`;
+    }
+
+    function cloudBannerHTML() {
+        const cfg = cloudCfg();
+        if (!cfg.enabled || cloudState.user) {
+            if (cloudState.error) {
+                return `<div class="st-banner is-warn">${icon('alert')}<span>${esc(cloudState.error)}</span></div>`;
+            }
+            return '';
+        }
+        return `<div class="st-banner">${icon('cloud')}<span>مكتبتك على الجهاز ده بس. سجّل دخولك عشان تتفتح من أي جهاز.</span>
+  <button class="st-btn st-btn-soft st-banner-btn" data-act="nav" data-screen="account">تسجيل الدخول</button></div>`;
+    }
+
+    function accountHTML() {
+        const tab = ui.authTab || 'in';
+        if (cloudState.user) {
+            return `<div class="st-section-head"><h3>الحساب</h3></div>${accountPanelHTML()}`;
+        }
+        const draft = ui.authDraft || { name: '', email: '' };
+        return `
+<div class="st-section-head"><h3>الحساب</h3></div>
+<div class="st-panel">
+  <p class="st-muted">سجّل دخولك عشان المواد والتقدم ونتايج الامتحانات يتحفظوا على السيرفر ويظهروا على أي جهاز. من غير حساب، التطبيق شغال على الجهاز ده بس.</p>
+  <div class="st-segment" role="tablist">
+    <button type="button" class="st-seg" data-act="auth-tab" data-tab="in" aria-selected="${tab === 'in'}">دخول</button>
+    <button type="button" class="st-seg" data-act="auth-tab" data-tab="up" aria-selected="${tab === 'up'}">حساب جديد</button>
+  </div>
+  <div class="st-auth-form">
+    ${tab === 'up' ? `<label class="st-label" for="au-name">الاسم</label>
+    <input id="au-name" class="st-input" type="text" autocomplete="name" placeholder="اسمك" value="${esc(draft.name || '')}">` : ''}
+    <label class="st-label" for="au-email">الإيميل</label>
+    <input id="au-email" class="st-input" type="email" inputmode="email" dir="ltr" autocomplete="email" placeholder="name@example.com" value="${esc(draft.email || '')}">
+    <label class="st-label" for="au-pass">كلمة السر</label>
+    <input id="au-pass" class="st-input" type="password" dir="ltr" autocomplete="${tab === 'up' ? 'new-password' : 'current-password'}" placeholder="••••••••">
+    <button type="button" class="st-btn st-btn-primary st-btn-block" data-act="auth-submit" ${cloudState.busy ? 'disabled' : ''}>${cloudState.busy ? 'لحظة…' : (tab === 'up' ? 'اعمل حساب' : 'دخول')}</button>
+    ${cloudState.error ? `<p class="st-error">${esc(cloudState.error)}</p>` : ''}
+  </div>
+  <p class="st-muted st-small">أول حساب يتعمل في المشروع بيبقى أدمن تلقائيًا، والباقي مشاهدين.</p>
+</div>`;
+    }
+
+    function statsHTML() {
+        const attempts = data.attempts || [];
+        const vids = data.items.filter(i => i.fileKind === 'video');
+        const watched = vids.filter(i => i.watched || i.done);
+        const done = data.items.filter(i => i.done).length;
+        const avg = attempts.length ? Math.round(attempts.reduce((a, b) => a + (Number(b.percent) || 0), 0) / attempts.length) : 0;
+        const byItem = id => itemById(id);
+        return `
+<div class="st-section-head"><h3>إحصائياتك</h3></div>
+<div class="st-panel">
+  <div class="st-stat-row">
+    <div class="st-stat"><b>${watched.length}</b><span>فيديو اتشاف</span></div>
+    <div class="st-stat"><b>${vids.length}</b><span>فيديو</span></div>
+    <div class="st-stat"><b>${attempts.length}</b><span>امتحان</span></div>
+    <div class="st-stat"><b>${avg}%</b><span>متوسط النتايج</span></div>
+  </div>
+  <p class="st-muted st-small">${cloudState.user ? 'الإحصائيات دي محفوظة على حسابك وبتظهر على أي جهاز.' : 'الإحصائيات دي على الجهاز ده بس. سجّل دخولك عشان تتحفظ على حسابك.'}</p>
+</div>
+<div class="st-section-head"><h3>تقدمك في كل مادة</h3></div>
+<div class="st-panel">
+  ${data.subjects.length ? data.subjects.map(s => {
+            const p = subjectProgress(s.id);
+            return `<div class="st-progress-row">
+    <div class="st-progress-head"><span>${esc(s.name)}</span><b>${p.percent}%</b></div>
+    <span class="st-bar"><i style="width:${p.percent}%"></i></span>
+    <p class="st-muted st-small">${p.total} عنصر · خلصت ${p.done}</p>
+  </div>`;
+        }).join('') : '<p class="st-muted">مفيش مواد لسه.</p>'}
+</div>
+<div class="st-section-head"><h3>آخر الامتحانات</h3></div>
+<div class="st-panel">
+  ${attempts.length ? attempts.slice(0, 12).map(a => {
+            const it = byItem(a.itemId);
+            return `<div class="st-row-between st-attempt">
+    <div><strong>${esc(it ? it.title : 'امتحان')}</strong><p class="st-muted st-small">${esc(fmtTime(a.at))}</p></div>
+    <span class="st-attempt-pct">${a.percent}%</span>
+  </div>`;
+        }).join('') : '<p class="st-muted">لسه مفيش امتحانات متسجلة.</p>'}
+</div>`;
+    }
+
+    /* ---------- uploads to the bucket ---------- */
+    function fmtMB(bytes) {
+        const mb = (Number(bytes) || 0) / (1024 * 1024);
+        return (mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10) + ' م.ب';
+    }
+    function startUpload(it, blob) {
+        const entry = {
+            id: it.id, name: blob.name || it.title || 'ملف', loaded: 0, total: blob.size || 0,
+            percent: 0, state: 'up', error: '', startedAt: nowTs(),
+        };
+        uploads.unshift(entry);
+        paintUploads();
+        const run = async () => {
+            try {
+                const up = await cloudState.client.uploadWithProgress(it.id, blob, entry.name, (loaded, total) => {
+                    entry.loaded = loaded; entry.total = total || entry.total;
+                    entry.percent = entry.total ? Math.min(100, Math.round((loaded / entry.total) * 100)) : 0;
+                    paintUploads();
+                });
+                if (up && up.path) {
+                    it.cloudPath = up.path;
+                    entry.percent = 100;
+                    entry.state = 'done';
+                    touch();
+                    pushItem(it);
+                    paintUploads();
+                    setTimeout(() => { const i = uploads.indexOf(entry); if (i >= 0) uploads.splice(i, 1); paintUploads(); }, 2200);
+                }
+            } catch (e) {
+                entry.state = 'error';
+                entry.error = (e && e.message) || 'الرفع فشل';
+                paintUploads();
+                toast('الرفع فشل: ' + entry.error, 'error');
+                setTimeout(() => { const i = uploads.indexOf(entry); if (i >= 0) uploads.splice(i, 1); paintUploads(); }, 15000);
+            }
+        };
+        run();
+    }
+    function uploadsHTML() {
+        if (!uploads.length) return '';
+        return uploads.map(u => {
+            if (u.state === 'error') {
+                return `<div class="st-up is-error">${icon('alert')}<div class="st-up-body"><b>${esc(u.name)}</b><span>${esc(u.error)}</span></div></div>`;
+            }
+            if (u.state === 'done') {
+                const doneText = u.kind === 'down' ? 'اتحفظ على جهازك ' + fmtMB(u.total) : 'اترفع ' + fmtMB(u.total);
+                return `<div class="st-up is-done">${icon('check')}<div class="st-up-body"><b>${esc(u.name)}</b><span>${doneText}</span></div></div>`;
+            }
+            return `<div class="st-up">${icon(u.kind === 'down' ? 'download' : 'upload')}<div class="st-up-body">
+      <b>${esc(u.name)}</b>
+      <span>${u.percent}% · ${fmtMB(u.loaded)} من ${fmtMB(u.total)}</span>
+      <span class="st-up-bar"><i style="width:${u.percent}%"></i></span>
+    </div></div>`;
+        }).join('');
+    }
+    function paintUploads() {
+        const host = mount.querySelector('#st-uploads');
+        if (!host) return;
+        host.innerHTML = uploadsHTML();
+        host.style.display = uploads.length ? '' : 'none';
+    }
+
+    /* ---------- routing ---------- */
+    function go(path) {
+        const clean = String(path || '').replace(/^#+/, '');
+        if (mode !== 'hosted') {
+            try { if (location.hash !== '#' + clean) location.hash = '#' + clean; } catch (e) {}
+        }
+        applyRoute(clean);
+    }
+    function applyRoute(path) {
+        const parts = String(path || '').replace(/^#+\/?/, '').split('/').filter(Boolean);
+        const head = parts[0] || 'library';
+        if (head === 'subject' && parts[1]) {
+            ui.screen = 'subject'; ui.subjectId = parts[1];
+            ui.tab = SECTION[parts[2]] ? parts[2] : ui.tab || 'lectures';
+        } else if (head === 'search') { ui.screen = 'search'; }
+        else if (head === 'settings') { ui.screen = 'settings'; }
+        else if (head === 'exam' && parts[1]) {
+            ui.screen = 'exam';
+            if (!ui.examRun || ui.examRun.itemId !== parts[1]) {
+                const it = itemById(parts[1]);
+                const ex = it ? examOfItem(it) : null;
+                ui.examRun = ex ? { itemId: parts[1], examId: ex.id, index: 0, answers: {}, submitted: false, result: null } : null;
+                if (!ui.examRun) ui.screen = 'library';
+            }
+        }
+        else if (head === 'stats') { ui.screen = 'stats'; }
+        else if (head === 'account') { ui.screen = 'account'; }
+        else { ui.screen = 'library'; }
+        render();
+    }
+    function currentPath() {
+        if (ui.screen === 'subject' && ui.subjectId) return '#/subject/' + ui.subjectId + '/' + ui.tab;
+        if (ui.screen === 'search') return '#/search';
+        if (ui.screen === 'settings') return '#/settings';
+        if (ui.screen === 'stats') return '#/stats';
+        if (ui.screen === 'account') return '#/account';
+        return '#/library';
+    }
+
+    /* ---------- shell ---------- */
+    function shellHTML() {
+        return `
+<div class="st-app" data-theme="${esc(data.settings.theme)}" data-mode="${esc(mode)}">
+  <div class="st-splash" aria-hidden="true">
+     <div class="st-splash-mark">${logoMark(64)}</div>
+     <p class="st-splash-name">${APP_NAME}</p>
+     <p class="st-splash-sub">${APP_TAGLINE}</p>
+  </div>
+  <div class="st-shell">
+    <header class="st-top">
+      <div class="st-brand">
+        <span class="st-brand-mark">${logoMark(34)}</span>
+        <span class="st-brand-text"><strong>${APP_NAME}</strong><small>${APP_TAGLINE}</small></span>
+      </div>
+      <div class="st-top-actions">
+        <span class="st-save-badge" data-state=""></span>
+        <button class="st-icon-btn" data-act="theme" aria-label="تبديل الوضع">${data.settings.theme === 'dark' ? icon('sun') : icon('moon')}</button>
+        <button class="st-icon-btn" data-act="settings" aria-label="الإعدادات">${icon('settings')}</button>
+      </div>
+    </header>
+    <div class="st-uploads" id="st-uploads" aria-live="polite"></div>
+    <nav class="st-nav" aria-label="التنقل">
+      ${navBtn('library', 'folder', 'المكتبة')}
+      ${navBtn('search', 'search', 'بحث')}
+      ${navBtn('stats', 'chart', 'إحصائيات')}
+      ${navBtn('settings', 'settings', 'الإعدادات')}
+    </nav>
+    <main class="st-main" id="st-main"></main>
+    <footer class="st-foot">
+      <span class="st-foot-brand">${APP_NAME}</span>
+      <span class="st-foot-dot">·</span>
+      <span>${mode === 'hosted' ? 'نسخة اللينك — ثبّت التطبيق عشان الملفات تتحفظ على جهازك' : 'بياناتك وملفاتك محفوظة على جهازك'}</span>
+      <span class="st-foot-dot">·</span>
+      <span>v${APP_VERSION}</span>
+      ${ui.lastError ? `<span class="st-foot-dot">·</span><span class="st-foot-err">${esc(ui.lastError)}</span>` : ''}
+    </footer>
+  </div>
+  <div class="st-sheets" aria-live="polite"></div>
+  <div class="st-toasts" aria-live="polite"></div>
+</div>`;
+    }
+    function navBtn(screen, ico, label) {
+        return `<button class="st-nav-btn" data-act="nav" data-screen="${screen}" aria-current="${ui.screen === screen ? 'page' : 'false'}">${icon(ico)}<span>${label}</span></button>`;
+    }
+
+    function render() {
+        const app = mount.querySelector('.st-app');
+        if (!app) return;
+        app.dataset.theme = data.settings.theme;
+        const main = app.querySelector('.st-main');
+        if (!main) return;
+        let html = '';
+        if (ui.screen === 'subject') html = subjectHTML(ui.subjectId);
+        else if (ui.screen === 'exam') html = examScreenHTML();
+        else if (ui.screen === 'search') html = searchHTML();
+        else if (ui.screen === 'settings') html = settingsHTML();
+        else if (ui.screen === 'stats') html = statsHTML();
+        else if (ui.screen === 'account') html = accountHTML();
+        else html = libraryHTML();
+        main.innerHTML = '<div class="st-screen" data-screen="' + ui.screen + '">' + html + '</div>';
+        app.querySelectorAll('.st-nav-btn').forEach(b => {
+            b.setAttribute('aria-current', b.dataset.screen === ui.screen ? 'page' : 'false');
+        });
+        const themeBtn = app.querySelector('[data-act="theme"]');
+        if (themeBtn) themeBtn.innerHTML = data.settings.theme === 'dark' ? icon('sun') : icon('moon');
+        paintSaveBadge();
+        paintUploads();
+        if (ui.screen === 'search') { const q = app.querySelector('#st-q'); if (q && document.activeElement !== q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } }
+        if (ui.screen === 'settings') void paintUsage();
+        if (ui.screen === 'subject') {
+            const active = app.querySelector('.st-tab[aria-selected="true"]');
+            if (active && active.scrollIntoView) { try { active.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+        }
+    }
+
+    /* ---------- library screen ---------- */
+    function libraryHTML() {
+        const o = overallProgress();
+        if (!data.subjects.length) {
+            return cloudBannerHTML() + `
+<section class="st-hero">
+  <div class="st-hero-text">
+    <p class="st-eyebrow">${icon('spark')} مكتبتك الشخصية</p>
+    <h2>ابدأ من أول مادة</h2>
+    <p class="st-hero-sub">كل مادة ليها ٥ أقسام: المحاضرات، الملخصات، مفتاح البصمجة، الامتحانات، الواجب. الملفات بتتخزن على جهازك ومفيش أي رفع على سيرفر.</p>
+  </div>
+</section>
+<div class="st-empty">
+  <div class="st-empty-art">${emptyArt()}</div>
+  <h3>مفيش مواد لسه</h3>
+  <p>ابدأ بمادتك الأولى: اكتب اسمها، وبعدها ارفع محاضراتها وملخصاتها وامتحاناتها.</p>
+  <button class="st-btn st-btn-primary" data-act="add-subject">${icon('plus')} ضيف مادتك الأولى</button>
+</div>`;
+        }
+        return cloudBannerHTML() + `
+<section class="st-hero">
+  <div class="st-hero-text">
+    <p class="st-eyebrow">${icon('spark')} مكتبتك</p>
+    <h2>${data.subjects.length} ${data.subjects.length === 1 ? 'مادة' : 'مواد'} في جيبك</h2>
+    <p class="st-hero-sub">${o.total} عنصر · خلصت ${o.done} · فاضل ${o.total - o.done}</p>
+    <button class="st-btn st-btn-primary st-hero-add" data-act="add-subject">${icon('plus')} مادة جديدة</button>
+  </div>
+  <div class="st-ring" style="--p:${o.percent}">
+    <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="st-ring-bg" cx="22" cy="22" r="18.5"/><circle class="st-ring-fg" cx="22" cy="22" r="18.5"/></svg>
+    <span class="st-ring-num">${o.percent}<small>%</small></span>
+  </div>
+</section>
+<div class="st-grid">
+  ${data.subjects.map(subjectCard).join('')}
+  <button class="st-card st-card-add" data-act="add-subject">
+    <span class="st-card-add-inner">${icon('plus')}<span>مادة جديدة</span></span>
+  </button>
+</div>`;
+    }
+    function subjectCard(s) {
+        const p = subjectProgress(s.id);
+        const color = s.color || '#0f766e';
+        return `
+<div class="st-card st-subject" style="--c:${esc(color)}">
+  <button type="button" class="st-card-main" data-act="open-subject" data-id="${s.id}">
+    <span class="st-card-top">
+      <span class="st-chip">${icon(s.icon || 'book')}</span>
+      <span class="st-card-pct">${p.percent}%</span>
+    </span>
+    <span class="st-card-name">${esc(s.name)}</span>
+    <span class="st-card-meta">${p.total} عنصر · خلصت ${p.done}</span>
+    <span class="st-bar"><i style="width:${p.percent}%"></i></span>
+  </button>
+  <button type="button" class="st-card-more" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات ${esc(s.name)}">${icon('dots')}</button>
+</div>`;
+    }
+
+    /* ---------- subject screen ---------- */
+    function subjectHTML(subjectId) {
+        const s = subjectById(subjectId);
+        if (!s) { return `<div class="st-empty"><h3>المادة مش موجودة</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع للمكتبة</button></div>`; }
+        const p = subjectProgress(s.id);
+        const list = itemsOf(s.id, ui.tab);
+        const section = SECTION[ui.tab];
+        const addLabel = ui.tab === 'exams' ? 'امتحان جديد' : 'إضافة عنصر';
+        return `
+<div class="st-subject-head">
+  <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
+  <div class="st-subject-title">
+    <span class="st-chip" style="--c:${esc(s.color || '#0f766e')}">${icon(s.icon || 'book')}</span>
+    <div><h2>${esc(s.name)}</h2><p>${p.total} عنصر · خلصت ${p.done} من ${p.total}</p></div>
+  </div>
+  <div class="st-ring st-ring-sm" style="--p:${p.percent}">
+    <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="st-ring-bg" cx="22" cy="22" r="18.5"/><circle class="st-ring-fg" cx="22" cy="22" r="18.5"/></svg>
+    <span class="st-ring-num">${p.percent}<small>%</small></span>
+  </div>
+  <button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>
+</div>
+<div class="st-tabs" role="tablist">
+  ${SECTIONS.map(sec => `<button class="st-tab" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="${ui.tab === sec.id}">${icon(sec.icon)}<span>${sec.name}</span><b>${countIn(s.id, sec.id)}</b></button>`).join('')}
+</div>
+<div class="st-section-head">
+  <h3>${section.name}</h3>
+  <button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab}">${icon('plus')} ${addLabel}</button>
+</div>
+<div class="st-list">
+  ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
+</div>`;
+    }
+    function emptySectionHTML(tab) {
+        const sec = SECTION[tab];
+        const hints = {
+            lectures: 'ضيف محاضرة PDF أو صورة أو فيديو، أو لينك محاضرة أونلاين.',
+            summaries: 'الملخصات والملازم — ملف أو نص جاهز للمراجعة.',
+            basma: 'مفتاح البصمجة: الملفات والأكواد اللي بتحتاجها هنا.',
+            exams: 'ضيف امتحان تفاعلي جديد، أو ارفع امتحان جاهز بصيغة JSON.',
+            homework: 'الواجب هنا امتحان تفاعلي كمان: سؤال ورا سؤال مع تصحيح فوري.',
+        };
+        return `<div class="st-empty st-empty-sm">
+  <div class="st-empty-art">${emptyArt()}</div>
+  <h3>${sec.name} لسه فاضية</h3>
+  <p>${hints[tab] || ''}</p>
+  <button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab}">${icon('plus')} إضافة أول عنصر</button>
+</div>`;
+    }
+    function itemRow(it) {
+        const k = it.kind;
+        let ico = KINDS[k] ? KINDS[k].icon : 'file';
+        let meta = '';
+        if (k === 'file') {
+            ico = fileIcon(it.fileKind || 'file');
+            meta = [it.size ? fmtSize(it.size) : '', fileLabel(it)].filter(Boolean).join(' · ');
+        } else if (k === 'text') {
+            meta = (it.text || '').replace(/\s+/g, ' ').slice(0, 70) || 'نص';
+        } else if (k === 'link') {
+            meta = it.url || '';
+        } else if (k === 'exam') {
+            const ex = examOfItem(it);
+            const n = ex ? ex.questions.length : 0;
+            const best = it.scores && it.scores.best ? ' · أفضل ' + it.scores.best + '%' : '';
+            meta = n + ' سؤال' + best;
+        }
+        const color = k === 'exam' ? 'var(--st-warm)' : k === 'link' ? 'var(--st-info)' : k === 'text' ? 'var(--st-ok)' : 'var(--st-accent)';
+        return `
+<div class="st-item${it.done ? ' is-done' : ''}" data-id="${it.id}">
+  <button class="st-check" data-act="toggle-done" data-id="${it.id}" aria-pressed="${it.done}" aria-label="${it.done ? 'تمت' : 'علّم كمنتهي'}">${it.done ? icon('check') : ''}</button>
+  <button class="st-item-main" data-act="open-item" data-id="${it.id}">
+    <span class="st-item-ico" style="color:${color}">${icon(ico)}</span>
+    <span class="st-item-text">
+      <span class="st-item-title">${esc(it.title)}</span>
+      <span class="st-item-meta">${esc(meta)}</span>
+    </span>
+  </button>
+  ${k === 'exam' ? `<button class="st-item-go" data-act="start-exam" data-id="${it.id}" aria-label="ابدأ الامتحان">${icon('play', 'st-ico-flip')}</button>` : ''}
+</div>`;
+    }
+    function fileLabel(it) {
+        const k = it.fileKind || 'file';
+        if (k === 'pdf') return 'PDF';
+        if (k === 'image') return 'صورة';
+        if (k === 'video') return 'فيديو';
+        if (k === 'audio') return 'صوت';
+        if (k === 'text') return 'نص';
+        return (it.mime || '').split('/').pop() || 'ملف';
+    }
+
+    /* ---------- search ---------- */
+    function searchResults(q) {
+        const nq = norm(q);
+        if (!nq) return { subjects: [], items: [] };
+        const subjects = data.subjects.filter(s => norm(s.name).includes(nq));
+        const items = data.items.filter(it => {
+            const s = subjectById(it.subjectId);
+            const hay = [it.title, it.text, it.url, it.name, s ? s.name : '', SECTION[it.section] ? SECTION[it.section].name : ''].join(' ');
+            if (norm(hay).includes(nq)) return true;
+            const ex = examOfItem(it);
+            if (ex && ex.questions.some(qu => norm(qu.text).includes(nq) || (qu.options || []).some(o => norm(o).includes(nq)))) return true;
+            return false;
+        });
+        return { subjects, items };
+    }
+    function searchHTML() {
+        return `
+<div class="st-search-head">
+  <div class="st-search-box">
+    ${icon('search')}
+    <input id="st-q" type="search" inputmode="search" placeholder="دوّر في المواد والملفات والملاحظات والأسئلة" value="${esc(ui.query)}" autocomplete="off">
+    <button class="st-icon-btn st-clear" data-act="clear-search" aria-label="مسح" style="display:${ui.query ? '' : 'none'}">${icon('x')}</button>
+  </div>
+</div>
+<div id="st-results">${searchResultsHTML()}</div>`;
+    }
+    function searchResultsHTML() {
+        const res = searchResults(ui.query);
+        const total = res.subjects.length + res.items.length;
+        if (!ui.query) return `<div class="st-hint-block">${icon('info')}<p>اكتب كلمة من اسم المادة، عنوان ملف، نص ملاحظة، أو حتى نص سؤال في امتحان.</p></div>`;
+        if (!total) return `<div class="st-empty st-empty-sm"><div class="st-empty-art">${emptyArt()}</div><h3>مفيش نتائج</h3><p>جرّب كلمة تانية أو جزء منها.</p></div>`;
+        return `
+${res.subjects.length ? `<div class="st-section-head"><h3>مواد <span class="st-count">${res.subjects.length}</span></h3></div><div class="st-grid st-grid-sm">${res.subjects.map(subjectCard).join('')}</div>` : ''}
+${res.items.length ? `<div class="st-section-head"><h3>عناصر <span class="st-count">${res.items.length}</span></h3></div><div class="st-list">${res.items.map(it => {
+            const s = subjectById(it.subjectId);
+            const sec = SECTION[it.section] || { name: '' };
+            return itemRow(it).replace('<span class="st-item-meta">', '<span class="st-item-meta">' + esc((s ? s.name + ' · ' : '') + sec.name + ' · '));
+        }).join('')}</div>` : ''}`;
+    }
+
+    /* ---------- settings ---------- */
+    function settingsHTML() {
+        const modeLabel = storage.kind === 'hosted'
+            ? (storage.mode === 'viewer' ? 'محفوظ على الجهاز (بيانات المكتبة فقط)' : 'الجلسة الحالية فقط')
+            : (storage.mode === 'idb' ? 'IndexedDB — على الجهاز' : storage.mode === 'ls' ? 'التخزين المحلي للمتصفح' : 'ذاكرة مؤقتة');
+        return `
+<div class="st-section-head"><h3>الحساب والسيرفر</h3></div>
+${accountPanelHTML()}
+<div class="st-section-head"><h3>المظهر</h3></div>
+<div class="st-panel">
+  <div class="st-row-between">
+    <div><strong>الوضع الليلي</strong><p class="st-muted">بيشتغل على طول وبيتحفظ مع مكتبتك</p></div>
+    <button class="st-switch" data-act="theme" aria-pressed="${data.settings.theme === 'dark'}" aria-label="الوضع الليلي"><i></i></button>
+  </div>
+</div>
+<div class="st-section-head"><h3>مكتبتك</h3></div>
+<div class="st-panel">
+  <div class="st-stat-row">
+    <div class="st-stat"><b>${data.subjects.length}</b><span>مادة</span></div>
+    <div class="st-stat"><b>${data.items.length}</b><span>عنصر</span></div>
+    <div class="st-stat"><b>${overallProgress().done}</b><span>خلصت</span></div>
+    <div class="st-stat"><b>${data.exams.length}</b><span>امتحان</span></div>
+  </div>
+  <p class="st-muted st-small">التخزين: ${esc(modeLabel)}</p>
+  <div id="st-usage" class="st-usage"></div>
+</div>
+<div class="st-section-head"><h3>نقل المكتبة</h3></div>
+<div class="st-panel st-panel-actions">
+  <button class="st-btn st-btn-soft" data-act="export">${icon('share')} تصدير المكتبة</button>
+  <button class="st-btn st-btn-soft" data-act="import">${icon('upload')} استيراد ملف</button>
+  <p class="st-muted st-small">ملف واحد (JSON) فيه المواد والعناصر والامتحانات. الملفات نفسها اختيارية عشان حجمها.</p>
+</div>
+${ui.hasSeed ? `<div class="st-section-head"><h3>المحتوى القديم</h3></div>
+<div class="st-panel st-panel-actions">
+  <button class="st-btn st-btn-soft" data-act="restore">${icon('download')} استرجاع المحتوى القديم</button>
+  <p class="st-muted st-small">المواد والملفات والامتحانات اللي كانت متحمّلة قبل كده لسه جوه التطبيق — ضغطة واحدة ترجّعها زي ما كانت.</p>
+</div>` : ''}
+<div class="st-section-head"><h3>عن التطبيق</h3></div>
+<div class="st-panel">
+  <div class="st-about">
+    <span class="st-brand-mark">${logoMark(38)}</span>
+    <div><strong>${APP_NAME} v${APP_VERSION}</strong><p class="st-muted st-small">${APP_TAGLINE}. بياناتك بتتحفظ على حسابك على السيرفر، وبرضه شغال من غير نت من النسخة اللي على جهازك.</p></div>
+  </div>
+  ${mode === 'standalone' ? `<button class="st-btn st-btn-soft" data-act="install">${icon('install')} تثبيت التطبيق</button>` : `<p class="st-muted st-small">النسخة دي بتفتح من اللينك. نزّل ملفات التطبيق لتثبيته على ويندوز وأندرويد والاستخدام أوفلاين.</p>`}
+  <button class="st-btn st-btn-soft" data-act="server">${icon('settings')} إعدادات السيرفر (Supabase)</button>
+  <button class="st-btn st-btn-danger-ghost" data-act="wipe">${icon('trash')} مسح كل البيانات</button>
+</div>`;
+    }
+    function emptyArt() {
+        return '<svg viewBox="0 0 120 96" fill="none" aria-hidden="true"><rect x="14" y="20" width="60" height="62" rx="10" class="st-art-1"/><rect x="40" y="10" width="66" height="70" rx="10" class="st-art-2"/><path d="M56 32h34M56 44h26M56 56h30" class="st-art-3"/><circle cx="98" cy="72" r="14" class="st-art-4"/><path d="m92 72 4 4 8-9" class="st-art-5"/></svg>';
+    }
+    function logoMark(size) {
+        return `<img class="st-logo-img" src="${ICON_DATA_URI}" width="${size}" height="${size}" alt="" aria-hidden="true">`;
+    }
+
+    /* ---------- sheets & toasts ---------- */
+    function sheetsHost() { return mount.querySelector('.st-sheets'); }
+    function closeSheet() {
+        const host = sheetsHost(); if (!host) return;
+        const w = host.querySelector('.st-sheet-backdrop');
+        if (!w) return;
+        w.classList.remove('is-open');
+        setTimeout(() => w.remove(), 200);
+    }
+    function openSheet(html, opts) {
+        opts = opts || {};
+        closeSheet();
+        const host = sheetsHost(); if (!host) return null;
+        const wrap = document.createElement('div');
+        wrap.className = 'st-sheet-backdrop';
+        wrap.innerHTML = '<div class="st-sheet' + (opts.wide ? ' st-sheet-wide' : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
+        host.appendChild(wrap);
+        const panel = wrap.querySelector('.st-sheet');
+        requestAnimationFrame(() => wrap.classList.add('is-open'));
+        wrap.addEventListener('click', e => { if (e.target === wrap) closeSheet(); });
+        panel.addEventListener('click', e => {
+            const btn = e.target.closest('[data-sact]');
+            if (!btn || !opts.onAction) return;
+            opts.onAction(btn.dataset.sact, btn, panel);
+        });
+        if (opts.onInput) panel.addEventListener('input', e => opts.onInput(e, panel));
+        if (opts.onChange) panel.addEventListener('change', e => opts.onChange(e, panel));
+        if (opts.after) opts.after(panel);
+        return panel;
+    }
+    function sheetHead(title, sub) {
+        return '<div class="st-sheet-head"><div><h3>' + esc(title) + '</h3>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><button class="st-icon-btn" data-sact="close" aria-label="إغلاق">' + icon('x') + '</button></div>';
+    }
+    function toast(msg, kind) {
+        const host = mount.querySelector('.st-toasts'); if (!host) return;
+        const d = document.createElement('div');
+        d.className = 'st-toast' + (kind ? ' is-' + kind : '');
+        d.innerHTML = (kind === 'error' ? icon('alert') : icon('check')) + '<span>' + esc(msg) + '</span>';
+        host.appendChild(d);
+        requestAnimationFrame(() => d.classList.add('is-in'));
+        setTimeout(() => { d.classList.remove('is-in'); setTimeout(() => d.remove(), 240); }, 2800);
+    }
+
+    /* ---------- add / edit subject ---------- */
+    const SUBJECT_ICONS = ['book', 'layers', 'key', 'clipboard', 'pen', 'folder', 'spark', 'chart', 'target', 'clock'];
+    const SUBJECT_COLORS = ['#0f766e', '#1d4ed8', '#6d28d9', '#b45309', '#be123c', '#15803d'];
+    function openSubjectSheet(existing) {
+        const s = existing || { name: '', icon: 'book', color: '#0f766e' };
+        let pick = { icon: s.icon, color: s.color };
+        const html = sheetHead(existing ? 'تعديل المادة' : 'مادة جديدة', 'اسم المادة وأيقونة ولون عشان تميزها بسرعة') + `
+<div class="st-sheet-body">
+  <label class="st-label" for="sub-name">اسم المادة</label>
+  <input id="sub-name" class="st-input" type="text" placeholder="مثال: مبادئ القانون" value="${esc(s.name)}" autocomplete="off">
+  <label class="st-label">الأيقونة</label>
+  <div class="st-picker" data-picker="icon">
+    ${SUBJECT_ICONS.map(i => `<button type="button" class="st-pick" data-sact="pick-icon" data-value="${i}" aria-pressed="${pick.icon === i}">${icon(i)}</button>`).join('')}
+  </div>
+  <label class="st-label">اللون</label>
+  <div class="st-picker" data-picker="color">
+    ${SUBJECT_COLORS.map(c => `<button type="button" class="st-pick st-pick-color" data-sact="pick-color" data-value="${c}" style="--c:${c}" aria-pressed="${pick.color === c}"><i></i></button>`).join('')}
+  </div>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="save">${existing ? 'حفظ التعديل' : 'إضافة المادة'}</button>
+  <button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button>
+</div>`;
+        openSheet(html, {
+            onAction(act, btn, panel) {
+                if (act === 'close') return closeSheet();
+                if (act === 'pick-icon' || act === 'pick-color') {
+                    pick[act === 'pick-icon' ? 'icon' : 'color'] = btn.dataset.value;
+                    panel.querySelectorAll('[data-picker="' + (act === 'pick-icon' ? 'icon' : 'color') + '"] .st-pick').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === btn.dataset.value)));
+                    return;
+                }
+                if (act === 'save') {
+                    const name = panel.querySelector('#sub-name').value.trim();
+                    if (!name) { toast('اكتب اسم المادة', 'error'); panel.querySelector('#sub-name').focus(); return; }
+                    if (existing) {
+                        updateSubject(existing.id, { name, icon: pick.icon, color: pick.color });
+                        toast('تم تعديل المادة');
+                    } else {
+                        const created = addSubject({ name, icon: pick.icon, color: pick.color });
+                        closeSheet();
+                        go('#/subject/' + created.id + '/lectures');
+                        toast('تمت إضافة المادة');
+                        return;
+                    }
+                    closeSheet(); render();
+                }
+            },
+            after(panel) { const i = panel.querySelector('#sub-name'); if (i) setTimeout(() => i.focus(), 60); },
+        });
+    }
+
+    /* ---------- add item ---------- */
+    function openAddSheet(section) {
+        const examTab = section === 'exams' || section === 'homework';
+        const kinds = examTab ? ['exam', 'json'] : ['file', 'text', 'link'];
+        let kind = kinds[0];
+        const html = sheetHead('إضافة في ' + SECTION[section].name, 'ملف من جهازك، نص، لينك، أو امتحان تفاعلي') + `
+<div class="st-sheet-body">
+  <div class="st-segment" role="tablist">
+    ${kinds.map(k => `<button type="button" class="st-seg" data-sact="kind" data-kind="${k}" aria-selected="${k === kind}">${icon(KINDS[k].icon)}<span>${KINDS[k].name}</span></button>`).join('')}
+  </div>
+  <div id="add-body"></div>
+</div>`;
+        const panel = openSheet(html, {
+            wide: true,
+            onAction(act, btn, p) {
+                if (act === 'close') return closeSheet();
+                if (act === 'kind') {
+                    kind = btn.dataset.kind;
+                    p.querySelectorAll('.st-seg').forEach(b => b.setAttribute('aria-selected', String(b.dataset.kind === kind)));
+                    paintBody(p);
+                    return;
+                }
+                if (act === 'pick-files') {
+                    const input = p.querySelector('#add-files');
+                    if (input) input.click();
+                    return;
+                }
+                if (act === 'save-text' || act === 'save-link') {
+                    const title = p.querySelector('#add-title').value.trim();
+                    if (act === 'save-text') {
+                        const text = p.querySelector('#add-text').value;
+                        if (!text.trim()) { toast('اكتب النص الأول', 'error'); return; }
+                        void addItem(ui.subjectId, section, { kind: 'text', title: title || text.trim().slice(0, 40), text });
+                    } else {
+                        const url = p.querySelector('#add-url').value.trim();
+                        if (!url) { toast('حط اللينك', 'error'); return; }
+                        const clean = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+                        void addItem(ui.subjectId, section, { kind: 'link', title: title || clean.replace(/^https?:\/\//, '').slice(0, 48), url: clean });
+                    }
+                    closeSheet(); render(); toast('تمت الإضافة');
+                    return;
+                }
+                if (act === 'new-exam') { closeSheet(); setTimeout(() => openExamBuilder(null, section), 120); return; }
+                if (act === 'pick-exam-file') { const i = p.querySelector('#add-exam-file'); if (i) i.click(); return; }
+                if (act === 'save-exam-json') {
+                    const raw = p.querySelector('#add-exam-text').value.trim();
+                    if (!raw) { toast('اختار ملف أو الصق JSON', 'error'); return; }
+                    void importExamJSON(raw, section);
+                    return;
+                }
+            },
+            onChange(e, p) {
+                if (e.target && e.target.id === 'add-files') { handleFiles(e.target.files, section); e.target.value = ''; }
+                if (e.target && e.target.id === 'add-exam-file') {
+                    const f = e.target.files && e.target.files[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = () => { void importExamJSON(String(reader.result || ''), section); };
+                    reader.readAsText(f);
+                    e.target.value = '';
+                }
+            },
+        });
+        function paintBody(p) {
+            const body = p.querySelector('#add-body');
+            if (!body) return;
+            if (kind === 'file') {
+                body.innerHTML = `
+<div class="st-drop" data-sact="pick-files">
+  ${icon('upload')}
+  <strong>اختار ملفات من جهازك</strong>
+  <span>PDF · صور · فيديو · أي ملف — بيتخزن على جهازك ومش بيترفع لأي سيرفر</span>
+</div>
+<input type="file" id="add-files" multiple hidden>`;
+            } else if (kind === 'text') {
+                body.innerHTML = `
+<label class="st-label" for="add-title">العنوان (اختياري)</label>
+<input id="add-title" class="st-input" type="text" placeholder="مثال: ملخص الفصل الأول">
+<label class="st-label" for="add-text">النص</label>
+<textarea id="add-text" class="st-input st-textarea" rows="6" placeholder="اكتب أو الصق النص هنا"></textarea>
+<button class="st-btn st-btn-primary" data-sact="save-text">حفظ النص</button>`;
+            } else if (kind === 'link') {
+                body.innerHTML = `
+<label class="st-label" for="add-title">العنوان (اختياري)</label>
+<input id="add-title" class="st-input" type="text" placeholder="مثال: محاضرة أونلاين">
+<label class="st-label" for="add-url">اللينك</label>
+<input id="add-url" class="st-input st-ltr" type="url" inputmode="url" placeholder="https://..." autocomplete="off">
+<button class="st-btn st-btn-primary" data-sact="save-link">حفظ اللينك</button>`;
+            } else if (kind === 'json') {
+                body.innerHTML = `
+<div class="st-drop" data-sact="pick-exam-file">
+  ${icon('upload')}
+  <strong>اختار ملف امتحان JSON</strong>
+  <span>أو الصق الأسئلة في الخانة اللي تحت</span>
+</div>
+<input type="file" id="add-exam-file" accept=".json,application/json" hidden>
+<label class="st-label" for="add-exam-text">أو الصق JSON الامتحان</label>
+<textarea id="add-exam-text" class="st-input st-json" rows="5" placeholder='{"title":"امتحان","questions":[{"type":"mcq","text":"...","options":["أ","ب"],"answer":0,"explain":"..."}]}'></textarea>
+<button class="st-btn st-btn-primary" data-sact="save-exam-json">استيراد الامتحان</button>`;
+            } else {
+                body.innerHTML = `
+<div class="st-drop" data-sact="new-exam">
+  ${icon('clipboard')}
+  <strong>امتحان تفاعلي جديد</strong>
+  <span>سؤال يظهر، تختار، يظهر صح/غلط وشرح فورًا، وفي الآخر النتيجة</span>
+</div>`;
+            }
+        }
+        paintBody(panel);
+    }
+    async function handleFiles(fileList, section) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        const subjectId = ui.subjectId;
+        let added = 0;
+        for (const f of files) {
+            try {
+                await addItem(subjectId, section, { kind: 'file', file: f, title: f.name.replace(/\.[^.]+$/, '') });
+                added++;
+            } catch (e) { toast('مشكلة في تخزين ' + f.name, 'error'); }
+        }
+        closeSheet(); render();
+        if (added) toast(added === 1 ? 'تمت إضافة الملف' : 'تمت إضافة ' + added + ' ملفات');
+    }
+
+    /* ---------- item sheet ---------- */
+    function openItemSheet(itemId) {
+        const it = withSeed(itemById(itemId)); if (!it) return;
+        const s = subjectById(it.subjectId);
+        const kind = it.kind;
+        let body = '';
+        if (kind === 'file' && it.pages && it.pages.count) {
+            body = `
+<div class="st-pager">
+  <div class="st-pager-view"><img id="st-page-img" alt="${esc(it.title)}" src=""></div>
+  <div class="st-pager-bar">
+    <button class="st-btn st-btn-ghost st-btn-sm" data-sact="page-prev">${icon('back')} السابق</button>
+    <span class="st-pager-num" id="st-page-num">1 / ${it.pages.count}</span>
+    <button class="st-btn st-btn-ghost st-btn-sm" data-sact="page-next">التالي ${icon('back', 'st-ico-flip')}</button>
+  </div>
+</div>
+<div class="st-facts">
+  <div><span>الصفحات</span><b>${it.pages.count}</b></div>
+  <div><span>النوع</span><b>${esc(fileLabel(it))}</b></div>
+  <div><span>تاريخ الإضافة</span><b>${esc(fmtDate(it.createdAt))}</b></div>
+</div>
+<div class="st-sheet-actions">
+  <button class="st-btn st-btn-soft" data-sact="download">${icon('download')} تنزيل الملف الأصلي</button>
+</div>`;
+        } else if (kind === 'file') {
+            body = `
+<div class="st-preview" id="st-preview"><div class="st-preview-loading">بيتحمّل…</div></div>
+<div class="st-facts">
+  <div><span>الحجم</span><b>${fmtSize(it.size)}</b></div>
+  <div><span>النوع</span><b>${esc(fileLabel(it))}</b></div>
+  <div><span>تاريخ الإضافة</span><b>${esc(fmtDate(it.createdAt))}</b></div>
+</div>
+${it.cloudPath ? (it.blobId
+                ? `<div class="st-offline-note">${icon('check')}<span>النسخة على جهازك — بتشتغل من غير نت</span></div>`
+                : `<button class="st-btn st-btn-primary st-btn-block" data-sact="save-local">${icon('download')} نزّل على جهازك (${fmtSize(it.size)}) — بيشتغل من غير نت</button>`) : ''}
+<div class="st-sheet-actions">
+  <button class="st-btn st-btn-primary" data-sact="open-file">${icon('open')} فتح الملف</button>
+  <button class="st-btn st-btn-soft" data-sact="download">${icon('download')} تنزيل</button>
+</div>`;
+        } else if (kind === 'text') {
+            body = `<div class="st-note">${esc(it.text || '').replace(/\n/g, '<br>')}</div>
+<div class="st-sheet-actions"><button class="st-btn st-btn-soft" data-sact="edit-text">${icon('edit')} تعديل النص</button></div>`;
+        } else if (kind === 'link') {
+            body = `<div class="st-link-box">${icon('link')}<span class="st-ltr">${esc(it.url || '')}</span></div>
+<div class="st-sheet-actions"><a class="st-btn st-btn-primary" href="${esc(it.url || '#')}" target="_blank" rel="noopener">${icon('open')} فتح اللينك</a></div>`;
+        } else if (kind === 'exam') {
+            const ex = examOfItem(it);
+            const n = ex ? ex.questions.length : 0;
+            const sc = it.scores || {};
+            body = `
+<div class="st-exam-facts">
+  <div class="st-exam-fact"><b>${n}</b><span>سؤال</span></div>
+  <div class="st-exam-fact"><b>${sc.best || 0}%</b><span>أفضل نتيجة</span></div>
+  <div class="st-exam-fact"><b>${sc.attempts || 0}</b><span>محاولة</span></div>
+</div>
+<div class="st-sheet-actions">
+  <button class="st-btn st-btn-primary" data-sact="start-exam">${icon('play', 'st-ico-flip')} ابدأ الامتحان</button>
+  <button class="st-btn st-btn-soft" data-sact="edit-exam">${icon('edit')} تعديل الأسئلة</button>
+  <button class="st-btn st-btn-soft" data-sact="export-exam">${icon('share')} تصدير الأسئلة</button>
+</div>`;
+        }
+        const html = sheetHead(it.title, (s ? s.name + ' · ' : '') + SECTION[it.section].name) + `
+<div class="st-sheet-body">
+  ${body}
+  <div class="st-sheet-actions st-sheet-actions-split">
+    <button class="st-btn st-btn-ghost" data-sact="toggle-done">${it.done ? icon('x') + ' إلغاء علامة تمت' : icon('check') + ' علّم كـ تمت'}</button>
+    <button class="st-btn st-btn-ghost" data-sact="rename">${icon('edit')} إعادة تسمية</button>
+    <button class="st-btn st-btn-danger-ghost" data-sact="delete">${icon('trash')} حذف</button>
+  </div>
+</div>`;
+        let pageNo = 1;
+        const totalPages = (it.pages && it.pages.count) || 0;
+        function pageSrc(n) {
+            const base = it.pages.dir + '/p' + String(n).padStart(3, '0') + '.' + (it.pages.ext || 'jpg');
+            return assetUrl(base);
+        }
+        function paintPage(panel) {
+            const img = panel.querySelector('#st-page-img');
+            const num = panel.querySelector('#st-page-num');
+            if (img) img.src = pageSrc(pageNo);
+            if (num) num.textContent = pageNo + ' / ' + totalPages;
+        }
+        openSheet(html, {
+            wide: kind === 'file',
+            onAction(act, btn, panel) {
+                if (act === 'close') return closeSheet();
+                if (act === 'page-prev' || act === 'page-next') {
+                    if (!totalPages) return;
+                    pageNo = Math.min(totalPages, Math.max(1, pageNo + (act === 'page-next' ? 1 : -1)));
+                    paintPage(panel);
+                    return;
+                }
+                if (act === 'toggle-done') { toggleDone(it.id); closeSheet(); render(); return; }
+                if (act === 'start-exam') { closeSheet(); go('#/exam/' + it.id); return; }
+                if (act === 'edit-exam') { const ex = examOfItem(it); closeSheet(); setTimeout(() => openExamBuilder(it, it.section, ex), 120); return; }
+                if (act === 'export-exam') {
+                    const ex = examOfItem(it);
+                    if (!ex) return;
+                    const json = examToJSON(ex);
+                    const h = sheetHead('تصدير الأسئلة', 'الصقها في ملف .json أو ابعتها لصاحبك') + `
+<div class="st-sheet-body"><textarea class="st-input st-json" id="exj" readonly rows="10">${esc(json)}</textarea>
+<div class="st-inline-actions"><button class="st-btn st-btn-soft" data-sact="copy-json">نسخ</button></div></div>`;
+                    openSheet(h, {
+                        wide: true,
+                        onAction(a, b, p2) {
+                            if (a === 'close') return closeSheet();
+                            if (a === 'copy-json') { const ta = p2.querySelector('#exj'); ta.select(); try { document.execCommand('copy'); toast('تم النسخ'); } catch (e) { toast('انسخ يدوي', 'error'); } }
+                        },
+                    });
+                    return;
+                }
+                if (act === 'rename') { openRenameSheet(it); return; }
+                if (act === 'delete') { confirmDelete(it); return; }
+                if (act === 'edit-text') { openTextSheet(it); return; }
+                if (act === 'save-local') { void saveLocalCopy(it); return; }
+                if (act === 'open-file') { void openFile(it, true); return; }
+                if (act === 'download') { void downloadFile(it); return; }
+            },
+            after(panel) {
+                if (totalPages) paintPage(panel);
+                else if (kind === 'file') void paintPreview(panel.querySelector('#st-preview'), it);
+            },
+        });
+    }
+    function withSeed(it) {
+        if (!it || (it.pages && it.src)) return it;
+        const src = seedDoc && Array.isArray(seedDoc.items) ? seedDoc.items.find(x => x.title === it.title) : null;
+        if (!src) return it;
+        if (!it.src && src.src) it.src = src.src;
+        if (!it.pages && src.pages) it.pages = src.pages;
+        if (!it.mime && src.mime) it.mime = src.mime;
+        return it;
+    }
+    async function blobUrlFor(it) {
+        withSeed(it);
+        if (it.src) return assetUrl(it.src);
+        if (!it.blobId) return null;
+        if (ui.blobUrls.has(it.blobId)) return ui.blobUrls.get(it.blobId);
+        const blob = await storage.getBlob(it.blobId);
+        if (!blob) return cloudPublicUrl(it);
+        const url = URL.createObjectURL(blob);
+        ui.blobUrls.set(it.blobId, url);
+        return url;
+    }
+    function cloudPublicUrl(it) {
+        if (!it.cloudPath || !cloudState.client) return null;
+        try { return cloudState.client.publicUrl(it.cloudPath); } catch (e) { return null; }
+    }
+    /* a private bucket would 403 the public URL: swap in a signed one once */
+    function attachCloudFallback(el, it) {
+        if (!el || !it.cloudPath) return;
+        let tried = false;
+        el.addEventListener('error', async () => {
+            if (tried || !cloudState.client) return;
+            tried = true;
+            const signed = await cloudState.client.signedUrl(it.cloudPath);
+            if (signed) el.src = signed;
+        });
+    }
+
+    async function paintPreview(host, it) {
+        if (!host) return;
+        const url = await blobUrlFor(it);
+        if (!url) {
+            host.innerHTML = '<div class="st-preview-empty">' + icon('alert') + '<span>الملف مش موجود في التخزين (اتمسح أو الجلسة اتقفلت).</span></div>';
+            return;
+        }
+        const k = it.fileKind || 'file';
+        if (k === 'image') host.innerHTML = '<img src="' + url + '" alt="' + esc(it.title) + '">';
+        else if (k === 'video') {
+            host.innerHTML = '<video src="' + url + '" controls playsinline></video>';
+            const v = host.querySelector('video');
+            if (v) bindVideoProgress(v, it);
+        }
+        else if (k === 'audio') host.innerHTML = '<audio src="' + url + '" controls></audio>';
+        else if (k === 'pdf') host.innerHTML = '<iframe src="' + url + '" title="' + esc(it.title) + '"></iframe>';
+        else if (k === 'text') {
+            try { const t = await (await storage.getBlob(it.blobId)).text(); host.innerHTML = '<pre class="st-pre">' + esc(t.slice(0, 4000)) + '</pre>'; }
+            catch (e) { host.innerHTML = '<div class="st-preview-empty">معاينة غير متاحة</div>'; }
+        } else host.innerHTML = '<div class="st-preview-empty">' + icon('file') + '<span>معاينة النوع ده مش متاحة — استخدم فتح أو تنزيل.</span></div>';
+        const mediaEl = host.querySelector('img, video, audio, iframe');
+        if (mediaEl) attachCloudFallback(mediaEl, it);
+    }
+    function bindVideoProgress(video, it) {
+        let last = 0;
+        const save = (patch) => push(() => cloudState.client.saveProgress(it.id, patch));
+        video.addEventListener('play', () => {
+            if (!it.watched) { it.watched = true; touch(); }
+            save({ watched: true, position_seconds: Math.round(video.currentTime || 0) });
+        }, { once: true });
+        video.addEventListener('timeupdate', () => {
+            const t = Math.round(video.currentTime || 0);
+            if (t - last < 10) return;
+            last = t; it.posSeconds = t; it.watched = true; touch();
+            save({ watched: true, position_seconds: t });
+        });
+        video.addEventListener('ended', () => {
+            it.done = true; it.doneAt = nowTs(); it.watched = true; touch();
+            save({ watched: true, completed: true, position_seconds: Math.round(video.duration || 0) });
+            render();
+        });
+    }
+
+    async function openFile(it) {
+        const url = await blobUrlFor(it);
+        if (!url) { toast('الملف مش موجود', 'error'); return; }
+        try {
+            const w = window.open(url, '_blank');
+            if (!w) toast('المتصفح منع الفتح — استخدم تنزيل', 'error');
+        } catch (e) { toast('مش قادر أفتح الملف هنا — جرّب تنزيل', 'error'); }
+    }
+    async function downloadFile(it) {
+        let url = await blobUrlFor(it);
+        if (!url) { toast('الملف مش موجود', 'error'); return; }
+        if (it.cloudPath && !it.blobId && /^https?:/i.test(url)) {
+            try {
+                const blob = await fetchBlobWithProgress(url, null);
+                url = URL.createObjectURL(blob);
+            } catch (e) { toast('التنزيل مش متاح — جرّب «نزّل على جهازك»', 'error'); return; }
+        }
+        try {
+            const a = document.createElement('a');
+            a.href = url; a.download = it.name || it.title;
+            document.body.appendChild(a); a.click(); a.remove();
+            toast('بيتنزّل');
+        } catch (e) { toast('التنزيل مش متاح هنا', 'error'); }
+    }
+    function fetchBlobWithProgress(url, onProgress) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', url);
+            xhr.responseType = 'blob';
+            xhr.onprogress = (ev) => { if (ev.lengthComputable && onProgress) onProgress(ev.loaded, ev.total); };
+            xhr.onload = () => {
+                if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+                else reject(new Error('السيرفر رد ' + xhr.status));
+            };
+            xhr.onerror = () => reject(new Error('مش قادر أنزّل الملف — اتأكد من النت'));
+            xhr.send();
+        });
+    }
+    /* pulls a cloud file onto this device so it plays with no connection */
+    async function saveLocalCopy(it) {
+        if (!it || it.blobId) return;
+        if (storage.kind === 'hosted') { toast('ثبّت التطبيق الأول عشان الملف يتحفظ على جهازك', 'error'); return; }
+        let url = cloudPublicUrl(it);
+        if (!url && cloudState.client) { try { url = await cloudState.client.signedUrl(it.cloudPath); } catch (e) {} }
+        if (!url) { toast('مش لاقي الملف على السيرفر', 'error'); return; }
+        const entry = { id: it.id, name: it.title || it.name || 'ملف', loaded: 0, total: it.size || 0, percent: 0, state: 'up', kind: 'down', error: '' };
+        uploads.unshift(entry);
+        paintUploads();
+        try {
+            const blob = await fetchBlobWithProgress(url, (loaded, total) => {
+                entry.loaded = loaded;
+                if (total) entry.total = total;
+                entry.percent = entry.total ? Math.min(100, Math.round((loaded / entry.total) * 100)) : 0;
+                paintUploads();
+            });
+            const blobId = uid('b');
+            await storage.putBlob(blobId, blob);
+            it.blobId = blobId;
+            it.localCopyAt = nowTs();
+            entry.total = blob.size || entry.total;
+            entry.loaded = entry.total;
+            entry.percent = 100;
+            entry.state = 'done';
+            touch();
+            paintUploads();
+            render();
+            toast('اتحفظ على جهازك — هيشتغل من غير نت');
+            setTimeout(() => { const i = uploads.indexOf(entry); if (i >= 0) uploads.splice(i, 1); paintUploads(); }, 2600);
+        } catch (e) {
+            entry.state = 'error';
+            entry.error = (e && e.message) || 'التنزيل فشل';
+            paintUploads();
+            toast('التنزيل فشل: ' + entry.error, 'error');
+            setTimeout(() => { const i = uploads.indexOf(entry); if (i >= 0) uploads.splice(i, 1); paintUploads(); }, 15000);
+        }
+    }
+    function openRenameSheet(it) {
+        const html = sheetHead('إعادة تسمية') + `
+<div class="st-sheet-body"><input id="rn" class="st-input" type="text" value="${esc(it.title)}"></div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="ok">حفظ</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
+        openSheet(html, {
+            onAction(act, btn, panel) {
+                if (act === 'close') return closeSheet();
+                if (act === 'ok') {
+                    const v = panel.querySelector('#rn').value.trim();
+                    if (!v) return;
+                    updateItem(it.id, { title: v });
+                    const ex = examOfItem(it); if (ex) { ex.title = v; touch(); }
+                    closeSheet(); render(); toast('تم');
+                }
+            },
+            after(p) { setTimeout(() => p.querySelector('#rn').select(), 60); },
+        });
+    }
+    function openTextSheet(it) {
+        const html = sheetHead('تعديل النص') + `
+<div class="st-sheet-body"><textarea id="tx" class="st-input st-textarea" rows="10">${esc(it.text || '')}</textarea></div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="ok">حفظ</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
+        openSheet(html, {
+            wide: true,
+            onAction(act, btn, panel) {
+                if (act === 'close') return closeSheet();
+                if (act === 'ok') { updateItem(it.id, { text: panel.querySelector('#tx').value }); closeSheet(); render(); toast('تم الحفظ'); }
+            },
+        });
+    }
+    function confirmDelete(it) {
+        const html = sheetHead('حذف العنصر') + `
+<div class="st-sheet-body"><p class="st-muted">هيتحذف «${esc(it.title)}» نهائيًا${it.kind === 'file' ? ' والملف نفسه كمان' : ''}.</p></div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-danger" data-sact="yes">حذف</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
+        openSheet(html, {
+            onAction(act) {
+                if (act === 'close') return closeSheet();
+                if (act === 'yes') { deleteItem(it.id); closeSheet(); render(); toast('تم الحذف'); }
+            },
+        });
+    }
+    function openSubjectMenu(subjectId) {
+        const s = subjectById(subjectId); if (!s) return;
+        const html = sheetHead(s.name, 'خيارات المادة') + `
+<div class="st-sheet-body st-menu">
+  <button class="st-menu-item" data-sact="edit">${icon('edit')} إعادة التسمية والأيقونة</button>
+  <button class="st-menu-item st-danger" data-sact="delete">${icon('trash')} حذف المادة وكل عناصرها</button>
+</div>`;
+        openSheet(html, {
+            onAction(act) {
+                if (act === 'close') return closeSheet();
+                if (act === 'edit') { closeSheet(); setTimeout(() => openSubjectSheet(s), 120); return; }
+                if (act === 'delete') {
+                    closeSheet();
+                    const h = sheetHead('حذف المادة') + `
+<div class="st-sheet-body"><p class="st-muted">هتتحذف «${esc(s.name)}» مع ${itemsOf(s.id).length} عنصر وكل ملفاتها. مش هينفع الرجوع.</p></div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-danger" data-sact="yes">حذف نهائي</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
+                    openSheet(h, { onAction(a) { if (a === 'close') return closeSheet(); if (a === 'yes') { deleteSubject(s.id); closeSheet(); render(); toast('تم حذف المادة'); } } });
+                }
+            },
+        });
+    }
+
+    /* ---------- exam JSON in / out ---------- */
+    function normalizeExamJSON(raw) {
+        let doc;
+        if (typeof raw === 'string') {
+            try { doc = JSON.parse(raw); } catch (e) { throw new Error('الملف مش JSON صالح'); }
+        } else doc = raw;
+        if (!doc || typeof doc !== 'object') throw new Error('صيغة غير معروفة');
+        const list = Array.isArray(doc) ? doc : (Array.isArray(doc.questions) ? doc.questions : null);
+        if (!list) throw new Error('مفيش questions في الملف');
+        const title = String(doc.title || doc.name || 'امتحان مستورد').trim();
+        const questions = list.map((q, i) => {
+            if (!q || typeof q !== 'object') throw new Error('سؤال ' + (i + 1) + ' غير صالح');
+            const type = (q.type === 'tf' || q.type === 'truefalse' || q.type === 'true_false') ? 'tf' : 'mcq';
+            const text = String(q.text || q.question || q.q || '').trim();
+            if (!text) throw new Error('سؤال ' + (i + 1) + ' من غير نص');
+            const explain = String(q.explain || q.explanation || q.note || '').trim();
+            if (type === 'tf') {
+                const a = q.answer === true || q.answer === 'true' || q.answer === 1 || q.answer === 'صح' || q.answer === 'ص';
+                return { id: uid('q'), type: 'tf', text, options: [], answer: a, explain };
+            }
+            const opts = (q.options || q.choices || q.answers || []).map(o => typeof o === 'string' ? o : String(o && (o.text || o.title) || '')).filter(o => o !== '');
+            if (opts.length < 2) throw new Error('سؤال ' + (i + 1) + ' محتاج اختيارين على الأقل');
+            let ans = q.answer;
+            if (ans === undefined || ans === null) ans = q.correct;
+            if (typeof ans === 'string') {
+                const byText = opts.findIndex(o => o.trim() === ans.trim());
+                ans = byText >= 0 ? byText : Number(ans);
+            }
+            if (typeof ans !== 'number' || isNaN(ans) || ans < 0 || ans >= opts.length) ans = 0;
+            return { id: uid('q'), type: 'mcq', text, options: opts, answer: ans, explain };
+        });
+        if (!questions.length) throw new Error('الامتحان فاضي');
+        return { title, questions };
+    }
+    async function importExamJSON(raw, section) {
+        try {
+            const exam = normalizeExamJSON(raw);
+            await addItem(ui.subjectId, section || 'exams', { kind: 'exam', title: exam.title, exam: { id: uid('e'), title: exam.title, questions: exam.questions } });
+            closeSheet(); render();
+            toast('تم استيراد ' + exam.questions.length + ' سؤال');
+        } catch (e) {
+            toast(e && e.message ? e.message : 'الملف مش صالح', 'error');
+        }
+    }
+    function examToJSON(ex) {
+        return JSON.stringify({
+            title: ex.title,
+            questions: ex.questions.map(q => q.type === 'tf'
+                ? { type: 'tf', text: q.text, answer: !!q.answer, explain: q.explain || '' }
+                : { type: 'mcq', text: q.text, options: q.options, answer: q.answer, explain: q.explain || '' }),
+        }, null, 2);
+    }
+
+    /* ---------- exam builder ---------- */
+    function newQuestion(type) {
+        return { id: uid('q'), type: type || 'mcq', text: '', options: ['', ''], answer: 0, explain: '' };
+    }
+    function openExamBuilder(item, section, existingExam) {
+        const subjectId = (item && item.subjectId) || ui.subjectId;
+        const draft = existingExam
+            ? JSON.parse(JSON.stringify(existingExam))
+            : { id: uid('e'), title: '', questions: [] };
+        if (!draft.questions.length) draft.questions.push(newQuestion('mcq'));
+        draft.questions.forEach(q => { if (q.type === 'tf') q.answer = q.answer === true || q.answer === 1 || q.answer === 'true'; });
+
+        const html = sheetHead(item ? 'تعديل الامتحان' : 'امتحان جديد', 'اختيار من متعدد وصح/غلط — بيتصحح فورًا بعد التسليم') + `
+<div class="st-sheet-body">
+  <label class="st-label" for="ex-title">عنوان الامتحان</label>
+  <input id="ex-title" class="st-input" type="text" placeholder="مثال: امتحان الفصل الأول" value="${esc(draft.title || '')}">
+  <div class="st-qlist" id="ex-qlist"></div>
+  <button class="st-btn st-btn-soft st-btn-block" data-sact="add-q">${icon('plus')} سؤال جديد</button>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="save">${item ? 'حفظ التعديلات' : 'حفظ الامتحان'}</button>
+  <button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button>
+</div>`;
+
+        const panel = openSheet(html, {
+            wide: true,
+            onAction(act, btn, p) {
+                if (act === 'close') return closeSheet();
+                const qid = btn.dataset.q;
+                const q = qid ? draft.questions.find(x => x.id === qid) : null;
+                if (act === 'add-q') { draft.questions.push(newQuestion('mcq')); paintQ(); return; }
+                if (act === 'del-q' && q) { draft.questions = draft.questions.filter(x => x.id !== qid); if (!draft.questions.length) draft.questions.push(newQuestion('mcq')); paintQ(); return; }
+                if (act === 'qtype' && q) {
+                    q.type = btn.dataset.type;
+                    if (q.type === 'tf') { q.options = []; q.answer = q.answer === true; }
+                    else { q.options = (q.options && q.options.length >= 2) ? q.options : ['', '']; q.answer = typeof q.answer === 'number' ? q.answer : 0; }
+                    paintQ(); return;
+                }
+                if (act === 'add-opt' && q) { if (q.options.length < 6) { q.options.push(''); paintQ(); } return; }
+                if (act === 'del-opt' && q) { if (q.options.length > 2) { q.options.splice(Number(btn.dataset.oi), 1); if (q.answer >= q.options.length) q.answer = 0; paintQ(); } return; }
+                if (act === 'pick-answer' && q) { q.answer = Number(btn.dataset.oi); paintQ(); return; }
+                if (act === 'pick-tf' && q) { q.answer = btn.dataset.value === 'true'; paintQ(); return; }
+                if (act === 'save') {
+                    const title = p.querySelector('#ex-title').value.trim();
+                    if (!title) { toast('اكتب عنوان الامتحان', 'error'); return; }
+                    const bad = draft.questions.findIndex(qq => !qq.text.trim() || (qq.type === 'mcq' && qq.options.filter(o => o.trim()).length < 2));
+                    if (bad >= 0) { toast('السؤال ' + (bad + 1) + ' ناقص نص أو اختيارات', 'error'); return; }
+                    const clean = draft.questions.map(qq => ({
+                        id: qq.id, type: qq.type, text: qq.text.trim(), explain: (qq.explain || '').trim(),
+                        options: qq.type === 'mcq' ? qq.options.map(o => o.trim()) : [],
+                        answer: qq.type === 'tf' ? !!qq.answer : Math.min(Number(qq.answer) || 0, qq.options.length - 1),
+                    }));
+                    if (item) {
+                        const ex = examOfItem(item);
+                        if (ex) { ex.title = title; ex.questions = clean; }
+                        else { const ex2 = { id: uid('e'), title, questions: clean }; data.exams.push(ex2); item.examId = ex2.id; }
+                        updateItem(item.id, { title });
+                        closeSheet(); render(); toast('تم حفظ الامتحان');
+                    } else {
+                        void addItem(subjectId, section || 'exams', { kind: 'exam', title, exam: { id: draft.id, title, questions: clean } })
+                            .then(() => { closeSheet(); render(); toast('تم إنشاء الامتحان'); });
+                    }
+                }
+            },
+            onInput(e, p) {
+                const el = e.target;
+                if (el.id === 'ex-title') { draft.title = el.value; return; }
+                const card = el.closest('.st-qcard'); if (!card) return;
+                const q = draft.questions.find(x => x.id === card.dataset.q); if (!q) return;
+                const f = el.dataset.f;
+                if (f === 'text') q.text = el.value;
+                else if (f === 'explain') q.explain = el.value;
+                else if (f === 'opt') q.options[Number(el.dataset.oi)] = el.value;
+            },
+        });
+
+        function paintQ() {
+            const host = panel.querySelector('#ex-qlist');
+            if (!host) return;
+            host.innerHTML = draft.questions.map((q, i) => {
+                const opts = q.type === 'mcq'
+                    ? `<div class="st-opts">${q.options.map((o, oi) => `
+        <div class="st-opt-row">
+          <button type="button" class="st-radio" data-sact="pick-answer" data-q="${q.id}" data-oi="${oi}" aria-pressed="${q.answer === oi}" aria-label="الإجابة الصحيحة">${q.answer === oi ? icon('check') : ''}</button>
+          <input class="st-input" data-f="opt" data-oi="${oi}" value="${esc(o)}" placeholder="اختيار ${oi + 1}">
+          ${q.options.length > 2 ? `<button type="button" class="st-icon-btn st-icon-sm" data-sact="del-opt" data-q="${q.id}" data-oi="${oi}" aria-label="حذف الاختيار">${icon('x')}</button>` : ''}
+        </div>`).join('')}</div>
+      <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-sact="add-opt" data-q="${q.id}">${icon('plus')} اختيار</button>`
+                    : `<div class="st-tf-pick">
+        <button type="button" class="st-tf" data-sact="pick-tf" data-q="${q.id}" data-value="true" aria-pressed="${q.answer === true}">${icon('check')} صح</button>
+        <button type="button" class="st-tf" data-sact="pick-tf" data-q="${q.id}" data-value="false" aria-pressed="${q.answer === false}">${icon('x')} غلط</button>
+      </div>`;
+                return `
+<div class="st-qcard" data-q="${q.id}">
+  <div class="st-qcard-head">
+    <span class="st-qnum">سؤال ${i + 1}</span>
+    <div class="st-seg-mini">
+      <button type="button" data-sact="qtype" data-q="${q.id}" data-type="mcq" aria-selected="${q.type === 'mcq'}">اختيار من متعدد</button>
+      <button type="button" data-sact="qtype" data-q="${q.id}" data-type="tf" aria-selected="${q.type === 'tf'}">صح / غلط</button>
+    </div>
+    <button type="button" class="st-icon-btn st-icon-sm" data-sact="del-q" data-q="${q.id}" aria-label="حذف السؤال">${icon('trash')}</button>
+  </div>
+  <textarea class="st-input st-textarea" data-f="text" rows="2" placeholder="نص السؤال">${esc(q.text)}</textarea>
+  ${opts}
+  <input class="st-input st-input-sm" data-f="explain" value="${esc(q.explain || '')}" placeholder="توضيح الإجابة (اختياري)">
+</div>`;
+            }).join('');
+        }
+        paintQ();
+        setTimeout(() => { const t = panel.querySelector('#ex-title'); if (t && !draft.title) t.focus(); }, 80);
+    }
+
+    /* ---------- exam runner ---------- */
+    function startExam(itemId) {
+        const it = itemById(itemId); if (!it) return;
+        const ex = examOfItem(it);
+        if (!ex || !ex.questions.length) { toast('الامتحان مفيهوش أسئلة لسه', 'error'); return; }
+        ui.examRun = { itemId, examId: ex.id, index: 0, answers: {}, submitted: false, result: null };
+        closeSheet();
+        go('#/exam/' + itemId);
+        render();
+    }
+    function examScreenHTML() {
+        const run = ui.examRun;
+        if (!run) return '<div class="st-empty"><h3>مفيش امتحان شغال</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع</button></div>';
+        const it = itemById(run.itemId);
+        const ex = it ? examOfItem(it) : null;
+        if (!it || !ex) return '<div class="st-empty"><h3>الامتحان مش موجود</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع</button></div>';
+        if (run.submitted && run.result) return resultHTML(it, ex, run);
+        const q = ex.questions[run.index];
+        const total = ex.questions.length;
+        const answered = run.answers[q.id] !== undefined;
+        const val = run.answers[q.id];
+        const isLast = run.index === total - 1;
+        const doneCount = Object.keys(run.answers).length;
+        const rightIndex = q.answer;
+        let answerUI = '';
+        if (q.type === 'mcq') {
+            answerUI = '<div class="st-answers">' + q.options.map((o, oi) => {
+                let cls = 'st-answer';
+                if (val === oi) cls += ' is-picked';
+                if (answered) {
+                    if (oi === rightIndex) cls += ' is-correct';
+                    else if (val === oi) cls += ' is-wrong';
+                    else cls += ' is-dim';
+                }
+                return `<button class="${cls}" data-act="answer" data-value="${oi}" ${answered ? 'disabled' : ''}>
+  <span class="st-answer-letter">${oi + 1}</span><span>${esc(o)}</span>
+  ${answered && oi === rightIndex ? icon('check') : ''}${answered && val === oi && oi !== rightIndex ? icon('x') : ''}
+</button>`;
+            }).join('') + '</div>';
+        } else {
+            const mk = (v, label, ico) => {
+                let cls = 'st-answer st-answer-tf';
+                if (val === v) cls += ' is-picked';
+                if (answered) {
+                    if (v === rightIndex) cls += ' is-correct';
+                    else if (val === v) cls += ' is-wrong';
+                    else cls += ' is-dim';
+                }
+                return `<button class="${cls}" data-act="answer" data-value="${v}" ${answered ? 'disabled' : ''}>${icon(ico)} ${label}</button>`;
+            };
+            answerUI = '<div class="st-answers st-answers-tf">' + mk('true', 'صح', 'check') + mk('false', 'غلط', 'x') + '</div>';
+        }
+        const ok = answered && (q.type === 'tf' ? val === rightIndex : val === rightIndex);
+        const rightText = q.type === 'tf' ? (rightIndex === true ? 'صح' : 'غلط') : (q.options[rightIndex] || '');
+        const feedback = answered ? `
+<div class="st-feedback ${ok ? 'is-ok' : 'is-no'}">
+  <div class="st-feedback-head">${ok ? icon('check') : icon('x')}<b>${ok ? 'إجابة صح' : 'إجابة غلط'}</b></div>
+  ${ok ? '' : `<p class="st-feedback-right">الصح: <b>${esc(rightText)}</b></p>`}
+  ${q.explain ? `<p class="st-feedback-explain">${esc(q.explain)}</p>` : ''}
+</div>` : '';
+        return `
+<div class="st-exam-bar">
+  <button class="st-icon-btn" data-act="exam-exit" aria-label="خروج">${icon('x')}</button>
+  <div class="st-exam-bar-text"><strong>${esc(it.title)}</strong><span>سؤال ${run.index + 1} من ${total}</span></div>
+  <span class="st-exam-count">${doneCount}/${total}</span>
+</div>
+<div class="st-exam-track"><i style="width:${total ? ((run.index + (answered ? 1 : 0)) / total) * 100 : 0}%"></i></div>
+<div class="st-question">
+  <p class="st-eyebrow">${q.type === 'tf' ? 'صح أو غلط' : 'اختيار من متعدد'}</p>
+  <h2 class="st-qtext">${esc(q.text)}</h2>
+  ${answerUI}
+  ${feedback}
+</div>
+<div class="st-exam-nav">
+  ${answered
+                ? (isLast
+                    ? `<button class="st-btn st-btn-primary st-btn-block" data-act="exam-submit">عرض النتيجة ${icon('chart')}</button>`
+                    : `<button class="st-btn st-btn-primary st-btn-block" data-act="exam-next">السؤال التالي ${icon('back', 'st-ico-flip')}</button>`)
+                : `<p class="st-hint-inline">اختار إجابة عشان تعرف صح ولا غلط على طول</p>`}
+</div>`;
+    }
+    function resultHTML(it, ex, run) {
+        const r = run.result;
+        const msg = r.percent >= 85 ? 'ممتاز! إنت جاهز' : r.percent >= 60 ? 'كويس، محتاج مراجعة بسيطة' : 'محتاج تراجع الفصل تاني';
+        const tone = r.percent >= 85 ? 'is-great' : r.percent >= 60 ? 'is-ok' : 'is-low';
+        return `
+<div class="st-result ${tone}">
+  <div class="st-ring st-ring-lg" style="--p:${r.percent}">
+    <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="st-ring-bg" cx="22" cy="22" r="18.5"/><circle class="st-ring-fg" cx="22" cy="22" r="18.5"/></svg>
+    <span class="st-ring-num">${r.percent}<small>%</small></span>
+  </div>
+  <h2>${msg}</h2>
+  <p class="st-muted">${r.correct} صح من ${r.total} · ${esc(it.title)}</p>
+  <div class="st-result-actions">
+    <button class="st-btn st-btn-primary" data-act="exam-again">${icon('play', 'st-ico-flip')} إعادة الامتحان</button>
+    <button class="st-btn st-btn-ghost" data-act="exam-exit">رجوع</button>
+  </div>
+</div>
+<div class="st-section-head"><h3>المراجعة</h3></div>
+<div class="st-review">
+  ${ex.questions.map((q, i) => {
+            const g = r.graded[i];
+            const yourText = g.your === null || g.your === undefined ? 'مجاوبتش'
+                : q.type === 'tf' ? (g.your === true ? 'صح' : 'غلط') : (q.options[g.your] || '—');
+            const rightText = q.type === 'tf' ? (q.answer === true ? 'صح' : 'غلط') : (q.options[q.answer] || '—');
+            return `<div class="st-review-item ${g.ok ? 'is-ok' : 'is-no'}">
+  <div class="st-review-head"><span class="st-review-num">${i + 1}</span><span class="st-review-mark">${g.ok ? icon('check') : icon('x')}</span></div>
+  <p class="st-review-q">${esc(q.text)}</p>
+  <p class="st-review-a"><span>إجابتك:</span> <b>${esc(yourText)}</b></p>
+  ${g.ok ? '' : `<p class="st-review-a st-review-right"><span>الصح:</span> <b>${esc(rightText)}</b></p>`}
+  ${q.explain ? `<p class="st-review-explain">${esc(q.explain)}</p>` : ''}
+</div>`;
+        }).join('')}
+</div>`;
+    }
+    function submitExam() {
+        const run = ui.examRun; if (!run) return;
+        const it = itemById(run.itemId); const ex = it ? examOfItem(it) : null;
+        if (!ex) return;
+        const graded = ex.questions.map(q => {
+            const your = run.answers[q.id];
+            const ok = q.type === 'tf' ? your === q.answer : your === q.answer;
+            return { your: your === undefined ? null : your, ok };
+        });
+        const correct = graded.filter(g => g.ok).length;
+        const percent = pct(correct, ex.questions.length);
+        run.submitted = true;
+        run.result = { correct, total: ex.questions.length, percent, graded };
+        recordScore(it.id, percent, correct, ex.questions.length);
+        render();
+    }
+
+    /* ---------- export / import ---------- */
+    function blobToDataURL(blob) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(fr.result);
+            fr.onerror = () => reject(fr.error);
+            fr.readAsDataURL(blob);
+        });
+    }
+    async function dataURLToBlob(dataUrl) {
+        const res = await fetch(dataUrl);
+        return await res.blob();
+    }
+    async function buildExportDoc(includeFiles) {
+        const doc = {
+            v: 1, app: 'study-library', appVersion: APP_VERSION, exportedAt: nowTs(),
+            subjects: data.subjects.map(s => ({ ...s })),
+            items: data.items.map(it => ({ ...it })),
+            exams: data.exams.map(e => ({ ...e })),
+        };
+        if (includeFiles) {
+            const files = [];
+            for (const it of data.items) {
+                if (it.kind === 'file' && it.blobId) {
+                    const blob = await storage.getBlob(it.blobId);
+                    if (blob) files.push({ blobId: it.blobId, name: it.name, type: it.mime, data: await blobToDataURL(blob) });
+                }
+            }
+            doc.files = files;
+        }
+        return doc;
+    }
+    function openExportSheet() {
+        const html = sheetHead('تصدير المكتبة', 'ملف واحد تقدر تحتفظ بيه أو تبعته لصاحبك') + `
+<div class="st-sheet-body">
+  <label class="st-check-row"><input type="checkbox" id="ex-files"> <span><b>ضمّن الملفات نفسها</b><small>بيخلي الملف كبير — من غيرها بيتبعت الفهرس بس</small></span></label>
+  <button class="st-btn st-btn-primary st-btn-block" data-sact="make">${icon('share')} إنشاء ملف التصدير</button>
+  <div id="ex-out"></div>
+</div>`;
+        openSheet(html, {
+            wide: true,
+            onAction: async (act, btn, panel) => {
+                if (act === 'close') return closeSheet();
+                if (act === 'make') {
+                    btn.disabled = true; btn.textContent = 'بيتجهز…';
+                    try {
+                        const includeFiles = panel.querySelector('#ex-files').checked;
+                        const doc = await buildExportDoc(includeFiles);
+                        const json = JSON.stringify(doc);
+                        const name = 'study-library-' + new Date().toISOString().slice(0, 10) + '.json';
+                        let downloaded = false;
+                        try {
+                            const blob = new Blob([json], { type: 'application/json' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url; a.download = name;
+                            document.body.appendChild(a); a.click(); a.remove();
+                            downloaded = true;
+                        } catch (e) { downloaded = false; }
+                        const out = panel.querySelector('#ex-out');
+                        out.innerHTML = `
+<p class="st-muted st-small">${downloaded ? 'لو التحميل مش بدأ، انسخ النص ده.' : 'التحميل مش متاح هنا — انسخ النص ده واحفظه في ملف.'} الحجم: ${fmtSize(json.length)}</p>
+<textarea class="st-input st-json" id="ex-json" readonly rows="6">${esc(json)}</textarea>
+<div class="st-inline-actions">
+  <button class="st-btn st-btn-soft" data-sact="copy">${icon('share')} نسخ</button>
+  <button class="st-btn st-btn-soft" data-sact="select">تحديد الكل</button>
+</div>`;
+                        btn.disabled = false; btn.innerHTML = icon('share') + ' إنشاء ملف تاني';
+                    } catch (e) {
+                        toast('التصدير فشل: ' + (e && e.message ? e.message : ''), 'error');
+                        btn.disabled = false; btn.textContent = 'حاول تاني';
+                    }
+                    return;
+                }
+                if (act === 'copy' || act === 'select') {
+                    const ta = panel.querySelector('#ex-json'); if (!ta) return;
+                    ta.focus(); ta.select();
+                    let ok = false;
+                    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                    if (!ok && navigator.clipboard) { try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) {} }
+                    toast(ok ? 'تم النسخ' : 'انسخ يدوي من النص المحدد', ok ? '' : 'error');
+                }
+            },
+        });
+    }
+    function openImportSheet() {
+        const html = sheetHead('استيراد مكتبة', 'اختار ملف JSON أو الصق النص') + `
+<div class="st-sheet-body">
+  <div class="st-drop" data-sact="pick">
+    ${icon('upload')}
+    <strong>اختار ملف التصدير</strong>
+    <span>study-library-*.json</span>
+  </div>
+  <input type="file" id="im-file" accept=".json,application/json" hidden>
+  <label class="st-label" for="im-text">أو الصق النص هنا</label>
+  <textarea id="im-text" class="st-input st-json" rows="4" placeholder='{"app":"study-library",...}'></textarea>
+  <label class="st-check-row"><input type="checkbox" id="im-replace"> <span><b>استبدال المكتبة الحالية</b><small>من غير تحديد، العناصر الجديدة بتتضاف والمكرر بيتساب</small></span></label>
+  <button class="st-btn st-btn-primary st-btn-block" data-sact="run">${icon('upload')} استيراد</button>
+</div>`;
+        openSheet(html, {
+            wide: true,
+            onAction: async (act, btn, panel) => {
+                if (act === 'close') return closeSheet();
+                if (act === 'pick') { const i = panel.querySelector('#im-file'); if (i) i.click(); return; }
+                if (act === 'run') {
+                    const raw = panel.querySelector('#im-text').value.trim();
+                    if (!raw) { toast('اختار ملف أو الصق النص', 'error'); return; }
+                    await runImport(raw, panel.querySelector('#im-replace').checked);
+                }
+            },
+            onChange: async (e, panel) => {
+                if (e.target && e.target.id === 'im-file') {
+                    const f = e.target.files && e.target.files[0];
+                    if (!f) return;
+                    const text = await f.text();
+                    panel.querySelector('#im-text').value = text;
+                    toast('الملف اتقرأ — دوس استيراد');
+                }
+            },
+        });
+    }
+    async function runImport(raw, replace) {
+        let doc;
+        try { doc = JSON.parse(raw); } catch (e) { toast('الملف مش JSON صالح', 'error'); return; }
+        if (!doc || !Array.isArray(doc.subjects) || !Array.isArray(doc.items)) { toast('ده مش ملف مكتبة مذاكرة', 'error'); return; }
+        if (replace) {
+            for (const it of data.items) await storage.delBlob(it.blobId).catch(() => {});
+            data.subjects = []; data.items = []; data.exams = [];
+        }
+        const haveSub = new Set(data.subjects.map(s => s.id));
+        const haveItem = new Set(data.items.map(i => i.id));
+        const haveExam = new Set(data.exams.map(e => e.id));
+        let addedSub = 0, addedItem = 0;
+        for (const s of doc.subjects) {
+            if (!s || !s.id) continue;
+            if (haveSub.has(s.id)) continue;
+            data.subjects.push({ id: s.id, name: s.name || 'مادة', icon: s.icon || 'book', color: s.color || '#0f766e', createdAt: s.createdAt || nowTs() });
+            haveSub.add(s.id); addedSub++;
+        }
+        for (const e of (doc.exams || [])) {
+            if (!e || !e.id || haveExam.has(e.id)) continue;
+            data.exams.push({ id: e.id, title: e.title || 'امتحان', questions: Array.isArray(e.questions) ? e.questions : [] });
+            haveExam.add(e.id);
+        }
+        const fileMap = new Map((doc.files || []).map(f => [f.blobId, f]));
+        for (const it of doc.items) {
+            if (!it || !it.id || haveItem.has(it.id)) continue;
+            if (!data.subjects.some(s => s.id === it.subjectId)) continue;
+            const copy = { ...it };
+            if (copy.kind === 'file' && copy.blobId && fileMap.has(copy.blobId)) {
+                try {
+                    const blob = await dataURLToBlob(fileMap.get(copy.blobId).data);
+                    await storage.putBlob(copy.blobId, blob);
+                } catch (e) { copy.missing = true; }
+            } else if (copy.kind === 'file' && !fileMap.has(copy.blobId)) {
+                copy.missing = true;
+            }
+            data.items.push(copy); haveItem.add(copy.id); addedItem++;
+        }
+        touch();
+        closeSheet(); render();
+        toast('تم الاستيراد: ' + addedSub + ' مادة و' + addedItem + ' عنصر');
+    }
+
+    /* ---------- settings: server ---------- */
+    function openServerSheet() {
+        const cfg = cloudCfg();
+        const html = sheetHead('السيرفر (Supabase)', 'المشروع متظبط افتراضيًا — غيّره لو عندك مشروع تاني') + `
+<div class="st-sheet-body">
+  <p class="st-muted st-small">التطبيق بيسجّل الدخول على Supabase وبيحفظ المواد والتقدم ونتايج الامتحانات على حسابك. لو السيرفر مش متاح، التطبيق بيفضل شغال من النسخة المحفوظة على الجهاز.</p>
+  <label class="st-label" for="sv-url">Project URL</label>
+  <input id="sv-url" class="st-input st-ltr" type="url" dir="ltr" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url || '')}" autocomplete="off">
+  <label class="st-label" for="sv-key">Publishable key</label>
+  <input id="sv-key" class="st-input st-ltr" type="text" dir="ltr" placeholder="sb_publishable_..." value="${esc(cfg.key || '')}" autocomplete="off">
+  <label class="st-check-row"><input type="checkbox" id="sv-on" ${cfg.enabled ? 'checked' : ''}> <span><b>استخدم السيرفر</b><small>لو قفلتها، كل حاجة بتفضل على الجهاز ده</small></span></label>
+  <div id="srv-status" class="st-muted st-small"></div>
+  <div class="st-inline-actions">
+    <button class="st-btn st-btn-primary" data-sact="save">حفظ</button>
+    <button class="st-btn st-btn-soft" data-sact="test">اختبار الاتصال</button>
+  </div>
+  <p class="st-muted st-small">الجداول بتتعمل من ملف schema.sql في SQL Editor على Supabase (الخطوات في ملف التعليمات).</p>
+</div>`;
+        openSheet(html, {
+            wide: true,
+            onAction: async (act, btn, panel) => {
+                if (act === 'close') return closeSheet();
+                const url = panel.querySelector('#sv-url').value.trim().replace(/\/+$/, '');
+                const key = panel.querySelector('#sv-key').value.trim();
+                const on = panel.querySelector('#sv-on').checked;
+                const status = panel.querySelector('#srv-status');
+                if (act === 'test') {
+                    if (!url || !key) { status.textContent = 'دخل الـURL والـkey الأول.'; return; }
+                    status.textContent = 'بيختبر…';
+                    try {
+                        const res = await fetch(url + '/rest/v1/subjects?select=id&limit=1', { headers: { apikey: key, Authorization: 'Bearer ' + key } });
+                        status.textContent = res.ok ? 'الاتصال شغال ✓' : 'السيرفر رد ' + res.status + ' — راجع الـkey والجداول (schema.sql).';
+                    } catch (e) { status.textContent = 'مش قادر أوصل للسيرفر.'; }
+                    return;
+                }
+                if (act === 'save') {
+                    if (on && (!url || !key)) { status.textContent = 'لو هتستخدم السيرفر لازم الـURL والـkey.'; return; }
+                    data.settings.cloud = { url, key, enabled: on };
+                    touch();
+                    closeSheet();
+                    toast('اتحفظ — بيعيد الاتصال');
+                    cloudState.error = '';
+                    await initCloud();
+                    render();
+                }
+            },
+        });
+    }
+
+    /* ---------- usage / install ---------- */
+    async function paintUsage() {
+        const el = mount.querySelector('#st-usage');
+        if (!el) return;
+        const est = await storage.estimate();
+        if (!est || !est.quota) { el.innerHTML = '<p class="st-muted st-small">المتصفح مش بيقول حجم التخزين المستخدم.</p>'; return; }
+        const used = est.usage || 0;
+        const p = Math.min(100, pct(used, est.quota));
+        el.innerHTML = `<div class="st-bar st-bar-lg"><i style="width:${p}%"></i></div><p class="st-muted st-small">${fmtSize(used)} مستخدم من ${fmtSize(est.quota)}</p>`;
+    }
+    let installEvent = null;
+    function openInstallSheet() {
+        if (installEvent) {
+            installEvent.prompt();
+            installEvent = null;
+            return;
+        }
+        const html = sheetHead('تثبيت التطبيق', 'زي أي تطبيق على الموبايل أو الكمبيوتر') + `
+<div class="st-sheet-body">
+  <div class="st-install-step"><b>أندرويد (Chrome)</b><p>من قائمة النقط التلاتة اختار «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق».</p></div>
+  <div class="st-install-step"><b>ويندوز (Chrome / Edge)</b><p>من الأيقونة اللي جنب شريط العنوان اختار «تثبيت».</p></div>
+  <div class="st-install-step"><b>أوفلاين</b><p>بعد التثبيت بيفتح من غير نت، وكل ملفاتك محفوظة على الجهاز.</p></div>
+</div>`;
+        openSheet(html, { onAction(act) { if (act === 'close') closeSheet(); } });
+    }
+
+    /* ---------- events ---------- */
+    function currentExam() {
+        const run = ui.examRun; if (!run) return null;
+        const it = itemById(run.itemId); if (!it) return null;
+        return { it, ex: examOfItem(it) };
+    }
+    function onClick(e) {
+        const t = e.target.closest('[data-act]');
+        if (!t) return;
+        if (t.closest('.st-sheet')) return;
+        const act = t.dataset.act;
+        const id = t.dataset.id;
+        switch (act) {
+            case 'nav': ui.screen = t.dataset.screen; ui.examRun = null; go('#/' + t.dataset.screen); break;
+            case 'settings': ui.screen = 'settings'; go('#/settings'); break;
+            case 'theme': {
+                data.settings.theme = data.settings.theme === 'dark' ? 'light' : 'dark';
+                touch(); render(); break;
+            }
+            case 'add-subject': openSubjectSheet(null); break;
+            case 'auth-tab': ui.authTab = t.dataset.tab === 'up' ? 'up' : 'in'; cloudState.error = ''; render(); break;
+            case 'auth-submit': void authSubmit(); break;
+            case 'cloud-signout': void cloudSignOut(); break;
+            case 'cloud-refresh': void pullCloud(); break;
+            case 'open-subject': go('#/subject/' + id + '/lectures'); break;
+            case 'subject-menu': openSubjectMenu(id); break;
+            case 'back': go('#/library'); break;
+            case 'tab': ui.tab = t.dataset.tab; go('#/subject/' + ui.subjectId + '/' + ui.tab); break;
+            case 'add-item': openAddSheet(t.dataset.section); break;
+            case 'open-item': openItemSheet(id); break;
+            case 'toggle-done': toggleDone(id); render(); break;
+            case 'start-exam': startExam(id); break;
+            case 'clear-search': ui.query = ''; render(); break;
+            case 'export': openExportSheet(); break;
+            case 'import': openImportSheet(); break;
+            case 'install': openInstallSheet(); break;
+            case 'server': openServerSheet(); break;
+            case 'restore': {
+                const h = sheetHead('استرجاع المحتوى القديم') + `
+<div class="st-sheet-body"><p class="st-muted">هترجع المواد والملفات والامتحانات اللي كانت متحمّلة قبل كده، وتتضاف جنب أي حاجة عندك دلوقتي.</p></div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-primary" data-sact="yes">رجّعها</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
+                openSheet(h, {
+                    onAction: async (a) => {
+                        if (a === 'close') return closeSheet();
+                        if (a === 'yes') { closeSheet(); await restoreBundled(); }
+                    },
+                });
+                break;
+            }
+            case 'wipe': {
+                const h = sheetHead('مسح كل البيانات') + `
+<div class="st-sheet-body"><p class="st-muted">هتتمسح كل المواد والملفات والامتحانات من الجهاز. مش هينفع الرجوع.</p></div>
+<div class="st-sheet-foot"><button class="st-btn st-btn-danger" data-sact="yes">امسح كل حاجة</button><button class="st-btn st-btn-ghost" data-sact="close">إلغاء</button></div>`;
+                openSheet(h, {
+                    onAction: async (a) => {
+                        if (a === 'close') return closeSheet();
+                        if (a === 'yes') {
+                            for (const it of data.items) await storage.delBlob(it.blobId).catch(() => {});
+                            data.subjects = []; data.items = []; data.exams = [];
+                            touch(); closeSheet(); render(); toast('اتمسح كله');
+                        }
+                    },
+                });
+                break;
+            }
+            case 'exam-exit': {
+                const cur = currentExam();
+                ui.examRun = null;
+                go(cur ? '#/subject/' + cur.it.subjectId + '/exams' : '#/library');
+                break;
+            }
+            case 'exam-again': startExam(ui.examRun ? ui.examRun.itemId : null); break;
+            case 'exam-prev': if (ui.examRun && ui.examRun.index > 0) { ui.examRun.index--; render(); } break;
+            case 'exam-next': if (ui.examRun) { ui.examRun.index++; render(); } break;
+            case 'exam-jump': if (ui.examRun) { ui.examRun.index = Number(t.dataset.value); render(); } break;
+            case 'exam-submit': submitExam(); break;
+            case 'answer': {
+                const cur = currentExam(); if (!cur || !ui.examRun) break;
+                const q = cur.ex.questions[ui.examRun.index];
+                const raw = t.dataset.value;
+                ui.examRun.answers[q.id] = q.type === 'tf' ? raw === 'true' : Number(raw);
+                render();
+                break;
+            }
+        }
+    }
+    function onInput(e) {
+        const el = e.target;
+        if (el && el.id === 'st-q') {
+            ui.query = el.value;
+            const host = mount.querySelector('#st-results');
+            if (host) host.innerHTML = searchResultsHTML();
+            const clear = mount.querySelector('.st-clear');
+            if (clear) clear.style.display = ui.query ? '' : 'none';
+        }
+    }
+    function onKey(e) {
+        if (e.key === 'Escape') {
+            const sheet = mount.querySelector('.st-sheet-backdrop');
+            if (sheet) { closeSheet(); return; }
+            if (ui.screen === 'exam') { const cur = currentExam(); ui.examRun = null; go(cur ? '#/subject/' + cur.it.subjectId + '/exams' : '#/library'); }
+        }
+        if (e.key === 'Enter' && e.target && e.target.id === 'st-q') e.target.blur();
+    }
+    function onHash() { if (ui.ready) applyRoute(location.hash); }
+    function onStorageEvent(e) { /* single-device app; nothing to sync */ }
+
+    /* ---------- bundled content (seed) ---------- */
+    let seedDoc = null;
+    async function loadSeedDoc() {
+        try { return (SEED && Array.isArray(SEED.subjects)) ? SEED : null; } catch (e) { return null; }
+    }
+    function hydrateSeededExams() {
+        if (!seedDoc) return;
+        data.exams.forEach(ex => {
+            if (ex.seeded && (!ex.questions || !ex.questions.length)) {
+                const src = seedDoc.exams.find(x => x.title === ex.title);
+                if (src) ex.questions = src.questions;
+            }
+        });
+    }
+    async function runSeed(force) {
+        if (!seedDoc) return false;
+        if (!force && (data.seedVersion || 0) >= (seedDoc.version || 1)) return false;
+        const keyToSubject = {};
+        for (const s of seedDoc.subjects) {
+            let subject = data.subjects.find(x => x.seedKey === s.key) || data.subjects.find(x => x.name === s.name);
+            if (!subject) subject = addSubject({ name: s.name, icon: s.icon, color: s.color });
+            subject.seedKey = s.key;
+            keyToSubject[s.key] = subject.id;
+        }
+        for (const it of seedDoc.items) {
+            const sid = keyToSubject[it.subject];
+            if (!sid) continue;
+            const existing = data.items.find(x => x.subjectId === sid && x.title === it.title);
+            if (existing) {
+                if (it.pages) existing.pages = it.pages;
+                if (it.src) existing.src = it.src;
+                if (it.mime && !existing.mime) existing.mime = it.mime;
+                continue;
+            }
+            await addItem(sid, it.section, {
+                kind: 'file', title: it.title, src: it.src, name: it.name, mime: it.mime,
+                size: 0, fileKind: fileKind(it.mime, it.name),
+            });
+        }
+        for (const ex of seedDoc.exams) {
+            const sid = keyToSubject[ex.subject];
+            if (!sid) continue;
+            if (data.items.some(x => x.subjectId === sid && x.kind === 'exam' && x.title === ex.title)) continue;
+            const item = await addItem(sid, 'exams', { kind: 'exam', title: ex.title, exam: { id: uid('e'), title: ex.title, questions: ex.questions } });
+            item.seeded = true;
+            const created = examById(item.examId);
+            if (created) created.seeded = true;
+        }
+        data.seedVersion = seedDoc.version || 1;
+        touch();
+        return true;
+    }
+
+    /* the bundled subjects left the interface; clear them from any device that
+       already has them, and keep the seed for a one-click restore */
+    function purgeBundled() {
+        if (data.purgeBundledV1) return;
+        const doomed = data.subjects.filter(s => s.seedKey === 'english' || s.seedKey === 'law');
+        if (doomed.length) {
+            const ids = new Set(doomed.map(s => s.id));
+            data.items.filter(i => ids.has(i.subjectId)).forEach(it => removeItemFiles(it));
+            data.items = data.items.filter(i => !ids.has(i.subjectId));
+            data.subjects = data.subjects.filter(s => !ids.has(s.id));
+        }
+        data.purgeBundledV1 = true;
+        touch();
+    }
+
+    async function restoreBundled() {
+        seedDoc = await loadSeedDoc();
+        if (!seedDoc) { toast('مفيش محتوى محفوظ', 'error'); return; }
+        await runSeed(true);
+        data.purgeBundledV1 = true;
+        touch(); render(); toast('رجعت المواد والملفات والامتحانات');
+    }
+
+    /* first open: a short Arabic welcome that points at the first subject */
+    function maybeWelcome() {
+        if (data.settings.welcomed) return;
+        if (data.subjects.length) { data.settings.welcomed = true; touch(); return; }
+        const html = sheetHead('أهلاً بيك في ER', 'مكتبة المذاكرة بتاعتك') + `
+<div class="st-sheet-body">
+  <p class="st-muted">التطبيق فاضي عن قصد عشان تبدأ انت. اضغط «ضيف مادتك الأولى»، اكتب اسم المادة (مثلاً: اقتصاد)، وبعدها ارفع محاضراتها وملخصاتها وامتحاناتها. كل الملفات بتتحفظ على جهازك ومفيش أي رفع على سيرفر.</p>
+</div>
+<div class="st-sheet-foot">
+  <button class="st-btn st-btn-primary" data-sact="add">${icon('plus')} ضيف مادتك الأولى</button>
+  <button class="st-btn st-btn-ghost" data-sact="close">بعدين</button>
+</div>`;
+        openSheet(html, {
+            onAction(act) {
+                if (act === 'close') { data.settings.welcomed = true; touch(); closeSheet(); return; }
+                if (act === 'add') { data.settings.welcomed = true; touch(); closeSheet(); setTimeout(() => openSubjectSheet(null), 140); }
+            },
+        });
+    }
+
+    /* ---------- boot ---------- */
+    async function boot() {
+        seedDoc = await loadSeedDoc();
+        try {
+            await storage.init();
+            const loaded = await storage.load();
+            if (loaded && loaded.v) {
+                data.subjects = Array.isArray(loaded.subjects) ? loaded.subjects : [];
+                data.items = Array.isArray(loaded.items) ? loaded.items : [];
+                data.exams = Array.isArray(loaded.exams) ? loaded.exams : [];
+                data.attempts = Array.isArray(loaded.attempts) ? loaded.attempts : [];
+                data.cloudAuth = loaded.cloudAuth && typeof loaded.cloudAuth === 'object' ? loaded.cloudAuth : {};
+                data.settings = Object.assign({ theme: 'light', welcomed: false }, loaded.settings || {});
+                data.createdAt = loaded.createdAt || nowTs();
+            } else if (mode === 'standalone' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                data.settings.theme = 'dark';
+            }
+        } catch (e) { /* start empty */ }
+        const savedCloud = (data.settings && data.settings.cloud) || {};
+        data.settings.cloud = Object.assign({ enabled: true }, DEFAULT_CLOUD, savedCloud);
+
+        hydrateSeededExams();
+        ui.hasSeed = !!(seedDoc && Array.isArray(seedDoc.subjects) && seedDoc.subjects.length);
+        try { purgeBundled(); } catch (e) {}
+        try { document.title = APP_TITLE; } catch (e) {}
+
+        window.addEventListener('unhandledrejection', (ev) => {
+            try { ui.lastError = 'REJ: ' + ((ev.reason && (ev.reason.stack || ev.reason.message)) || ev.reason); } catch (e) {}
+        });
+        window.addEventListener('error', (ev) => {
+            try { ui.lastError = 'ERR: ' + (ev.message || '') + ' @ ' + (ev.filename || '') + ':' + (ev.lineno || ''); } catch (e) {}
+        });
+        mount.innerHTML = shellHTML();
+        ui.ready = true;
+        if (storage.mode === 'memory') { ui.saveState = 'error'; }
+        window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); installEvent = ev; });
+        applyRoute(location.hash && location.hash.length > 1 ? location.hash : '#/library');
+        mount.addEventListener('click', onClick);
+        mount.addEventListener('input', onInput);
+        mount.addEventListener('keydown', onKey);
+        window.addEventListener('hashchange', onHash);
+
+        const splash = mount.querySelector('.st-splash');
+        if (splash) {
+            if (mode === 'hosted') splash.remove();
+            else setTimeout(() => { splash.classList.add('is-done'); setTimeout(() => splash.remove(), 700); }, 620);
+        }
+        if (ui.screen === 'settings') void paintUsage();
+        if (ui.screen === 'library') setTimeout(maybeWelcome, 260);
+        /* the cloud connects after the app is on screen, so a slow or missing
+           server never keeps the app from opening */
+        setTimeout(() => {
+            initCloud().then(() => { render(); if (ui.screen === 'settings') void paintUsage(); }).catch(() => {});
+        }, 40);
+        if (ui.screen === 'subject') {
+            const active = app.querySelector('.st-tab[aria-selected="true"]');
+            if (active && active.scrollIntoView) { try { active.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {} }
+        }
+    }
+
+    const api = {
+        boot,
+        destroy() {
+            state.destroyed = true;
+            try { mount.removeEventListener('click', onClick); mount.removeEventListener('input', onInput); mount.removeEventListener('keydown', onKey); window.removeEventListener('hashchange', onHash); } catch (e) {}
+            ui.blobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} });
+            mount.innerHTML = '';
+        },
+        // used by tests and the shell
+        addSubject, addItem, updateItem, toggleDone, deleteItem, data, ui, go, render,
+        get storageKind() { return storage.kind + ':' + storage.mode; },
+    };
+    return api;
+}
