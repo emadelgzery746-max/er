@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.14.15';
+export const APP_VERSION = '3.14.16';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -926,7 +926,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     function clearAllNotices() {
         if (isAdmin()) {
             push(() => cloudState.client.clearAllNotices()
-                .then(() => { cloudState.notices = []; toast('كل الرسايل اتسمحت'); render(); })
+                .then(() => { cloudState.notices = []; toast('كل الرسايل اتمسحت'); render(); })
                 .catch(e => { toast('مش قادر أمسح الرسايل: ' + (e.message || ''), 'error'); }));
             return;
         }
@@ -1138,7 +1138,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         /* 2. شاشة كلمة السر الجديدة (بعد ما يفتح لينك الرسالة) */
         if (mode === 'reset') {
             if (!pass || pass.length < 8) { toast('كلمة السر 8 حروف على الأقل', 'error'); return; }
-            if (pass !== pass2) { toast('كلمتين السر مش زي بعض', 'error'); return; }
+            if (pass !== pass2) { toast('كلمتا السر مش متطابقتين', 'error'); return; }
             cloudState.busy = true; render();
             try {
                 await withTimeout(cloudState.client.setNewPassword(pass), 25000, 'السيرفر مش بيرد — جرّب تاني');
@@ -1483,7 +1483,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     <footer class="st-foot">
       <span class="st-foot-brand">${APP_NAME}</span>
       <span class="st-foot-dot">·</span>
-      <span>${mode === 'hosted' ? 'نسخة اللينك — ثبّت التطبيق عشان الملفات تتحفظ على جهازك' : 'بياناتك وملفاتك محفوظة على جهازك'}</span>
+      <span>${mode === 'hosted' ? 'نسخة اللينك — ثبّت التطبيق عشان الملفات تتحفظ على جهازك' : (cloudState.user ? 'بياناتك متزامنة على حسابك' : 'بياناتك وملفاتك محفوظة على جهازك')}</span>
       <span class="st-foot-dot">·</span>
       <span>v${APP_VERSION}</span>
       ${ui.lastError ? `<span class="st-foot-dot">·</span><span class="st-foot-err">${esc(ui.lastError)}</span>` : ''}
@@ -2144,7 +2144,7 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
 <div class="st-drop" data-sact="${section === 'homework' ? 'new-bank' : 'new-exam'}">
   ${icon('clipboard')}
   <strong>${section === 'homework' ? 'بنك أسئلة شامل جديد' : 'امتحان تفاعلي جديد'}</strong>
-  <span>${section === 'homework' ? 'أسئلة متنوعة على كل المحتوى: اختيار من متعدد وصح/غلط، بمستويات سهل/متوسط/صعب' : 'سؤال يظهر، تختار، يظهر صح/غلط وشرح فورًا، وفي الآخر النتيجة'}</span>
+  <span>${section === 'homework' ? 'أسئلة متنوعة على كل المحتوى: اختيار من متعدد وصح/غلط، بمستويات سهل/متوسط/صعب' : 'سؤال ورا سؤال: تختار إجابتك وتغيّرها براحتك، والتصحيح والنتيجة بيظهروا بعد التسليم'}</span>
 </div>`;
             }
         }
@@ -2750,7 +2750,7 @@ ${it.cloudPath ? (it.blobId
         } else doc = raw;
         if (!doc || typeof doc !== 'object') throw new Error('صيغة غير معروفة');
         const list = Array.isArray(doc) ? doc : (Array.isArray(doc.questions) ? doc.questions : null);
-        if (!list) throw new Error('مفيش questions في الملف');
+        if (!list) throw new Error('مفيش أسئلة في الملف');
         const title = String(doc.title || doc.name || 'امتحان مستورد').trim();
         const questions = list.map((q, i) => {
             if (!q || typeof q !== 'object') throw new Error('سؤال ' + (i + 1) + ' غير صالح');
