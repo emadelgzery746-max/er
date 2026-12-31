@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.6.0';
+export const APP_VERSION = '3.6.1';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -1782,10 +1782,18 @@ ${it.cloudPath ? (it.blobId
         let url = await blobUrlFor(it);
         if (!url) { toast('الملف مش موجود', 'error'); return; }
         if (it.cloudPath && !it.blobId && /^https?:/i.test(url)) {
+            let blob = null;
             try {
-                const blob = await fetchBlobWithProgress(url, null);
-                url = URL.createObjectURL(blob);
-            } catch (e) { toast('التنزيل مش متاح — جرّب «نزّل على جهازك»', 'error'); return; }
+                blob = await fetchBlobWithProgress(url, null);
+            } catch (e) {
+                /* a private bucket rejects the public URL: sign it and retry once */
+                try {
+                    const signed = cloudState.client ? await cloudState.client.signedUrl(it.cloudPath) : null;
+                    if (signed) blob = await fetchBlobWithProgress(signed, null);
+                } catch (e2) { blob = null; }
+            }
+            if (!blob) { toast('التنزيل مش متاح دلوقتي — جرّب «نزّل على جهازك»', 'error'); return; }
+            url = URL.createObjectURL(blob);
         }
         try {
             const a = document.createElement('a');
