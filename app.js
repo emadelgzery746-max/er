@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.5.4';
+export const APP_VERSION = '3.6.0';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
@@ -977,14 +977,14 @@ export function createStudyApp(options) {
 <section class="st-hero">
   <div class="st-hero-text">
     <p class="st-eyebrow">${icon('spark')} مكتبتك الشخصية</p>
-    <h2>ابدأ من أول مادة</h2>
+    <h2>${canManage() ? 'ابدأ من أول مادة' : 'مكتبتك'}</h2>
     <p class="st-hero-sub">كل مادة ليها ٤ أقسام: شرح المحاضرات، الملخصات، البصمجة، والأسئلة. الملفات بتتخزن على حسابك وعلى جهازك.</p>
   </div>
 </section>
 <div class="st-empty">
   <div class="st-empty-art">${emptyArt()}</div>
-  <h3>مفيش مواد لسه</h3>
-  <p>ابدأ بمادتك الأولى: اكتب اسمها، وبعدها ارفع محاضراتها وملخصاتها وامتحاناتها.</p>
+  <h3>${canManage() ? 'مفيش مواد لسه' : 'مفيش مواد متاحة لسه'}</h3>
+  <p>${canManage() ? 'ابدأ بمادتك الأولى: اكتب اسمها، وبعدها ارفع محاضراتها وملخصاتها وأسئلتها.' : 'لسه مفيش مواد اتنشرت. ارجع تاني بعد شوية.'}</p>
   ${canManage() ? `<button class="st-btn st-btn-primary" data-act="add-subject">${icon('plus')} ضيف مادتك الأولى</button>` : ''}
 </div>`;
         }
@@ -1133,7 +1133,7 @@ ${showList ? `<div class="st-list">
         return `<div class="st-empty st-empty-sm">
   <div class="st-empty-art">${emptyArt()}</div>
   <h3>${sec.name} لسه فاضية</h3>
-  <p>${hints[tab] || ''}</p>
+  <p>${canManage() ? (hints[tab] || '') : 'مفيش محتوى هنا لسه.'}</p>
   ${canManage() ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${tab === 'questions' ? (ui.qView === 'bank' ? 'homework' : 'exams') : tab}">${icon('plus')} إضافة أول عنصر</button>` : ''}
 </div>`;
     }
@@ -2662,12 +2662,17 @@ ${it.cloudPath ? (it.blobId
     function maybeWelcome() {
         if (data.settings.welcomed) return;
         if (data.subjects.length) { data.settings.welcomed = true; touch(); return; }
-        const html = sheetHead('أهلاً بيك في ER', 'مكتبة المذاكرة بتاعتك') + `
+        const admin = canManage();
+        const html = sheetHead('أهلاً بيك في ER', 'مكتبة المذاكرة') + `
 <div class="st-sheet-body">
-  <p class="st-muted">التطبيق فاضي عن قصد عشان تبدأ انت. اضغط «ضيف مادتك الأولى»، اكتب اسم المادة (مثلاً: اقتصاد)، وبعدها ارفع محاضراتها وملخصاتها وامتحاناتها. كل الملفات بتتحفظ على جهازك ومفيش أي رفع على سيرفر.</p>
+  <p class="st-muted">${admin
+        ? 'التطبيق فاضي عن قصد عشان تبدأ انت. اضغط «ضيف مادتك الأولى»، اكتب اسم المادة (مثلاً: اقتصاد)، وبعدها ارفع محاضراتها وملخصاتها وأسئلتها.'
+        : 'كل محاضراتك وملخصاتك وامتحاناتك في مكان واحد. اختار مادتك وابدأ.'}</p>
 </div>
 <div class="st-sheet-foot">
-  <button class="st-btn st-btn-primary" data-sact="add">${icon('plus')} ضيف مادتك الأولى</button>
+  ${admin
+        ? `<button class="st-btn st-btn-primary" data-sact="add">${icon('plus')} ضيف مادتك الأولى</button>`
+        : `<button class="st-btn st-btn-primary" data-sact="close">تصفح المواد</button>`}
   <button class="st-btn st-btn-ghost" data-sact="close">بعدين</button>
 </div>`;
         openSheet(html, {
