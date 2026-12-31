@@ -11,10 +11,10 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.4.0';
+export const APP_VERSION = '3.5.0';
 
 export const SECTIONS = [
-    { id: 'lectures',  name: 'المحاضرات',    short: 'محاضرات', icon: 'book' },
+    { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book' },
     { id: 'summaries', name: 'الملخصات',     short: 'ملخصات',  icon: 'layers' },
     { id: 'basma',     name: 'مفتاح البصمة', short: 'البصمة',  icon: 'key' },
     { id: 'questions', name: 'الأسئلة',      short: 'أسئلة',   icon: 'clipboard' },
@@ -866,7 +866,8 @@ export function createStudyApp(options) {
         const head = parts[0] || 'library';
         if (head === 'subject' && parts[1]) {
             ui.screen = 'subject'; ui.subjectId = parts[1];
-            ui.tab = SECTION[parts[2]] ? parts[2] : ui.tab || 'lectures';
+            /* no section in the route: the subject screen shows the sections list */
+            ui.tab = SECTION[parts[2]] ? parts[2] : '';
         } else if (head === 'search') { ui.screen = 'search'; }
         else if (head === 'settings') { ui.screen = 'settings'; }
         else if (head === 'exam' && parts[1]) {
@@ -884,7 +885,7 @@ export function createStudyApp(options) {
         render();
     }
     function currentPath() {
-        if (ui.screen === 'subject' && ui.subjectId) return '#/subject/' + ui.subjectId + '/' + ui.tab;
+        if (ui.screen === 'subject' && ui.subjectId) return '#/subject/' + ui.subjectId + (ui.tab ? '/' + ui.tab : '');
         if (ui.screen === 'search') return '#/search';
         if (ui.screen === 'settings') return '#/settings';
         if (ui.screen === 'stats') return '#/stats';
@@ -1030,9 +1031,32 @@ export function createStudyApp(options) {
     function subjectHTML(subjectId) {
         const s = subjectById(subjectId);
         if (!s) { return `<div class="st-empty"><h3>المادة مش موجودة</h3><button class="st-btn" data-act="nav" data-screen="library">رجوع للمكتبة</button></div>`; }
-        const p = subjectProgress(s.id);
+        if (!ui.tab) return subjectSectionsHTML(s);
+        return subjectSectionHTML(s);
+    }
+
+    /* level 1: the sections of a subject, nothing else */
+    function subjectSectionsHTML(s) {
+        return `
+<div class="st-subject-bar">
+  <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
+  <span class="st-subject-name">${esc(s.name)}</span>
+  ${canManage() ? `<button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>` : ''}
+</div>
+<div class="st-section-list" role="tablist">
+  ${SECTIONS.map(sec => `<button class="st-section-row" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="false">
+    <span class="st-section-ico">${icon(sec.icon)}</span>
+    <span class="st-section-name">${esc(sec.name)}</span>
+    <b class="st-section-count">${countIn(s.id, sec.id)}</b>
+    <span class="st-section-chev">${icon('back', 'st-ico-flip')}</span>
+  </button>`).join('')}
+</div>`;
+    }
+
+    /* level 2: one section on its own screen */
+    function subjectSectionHTML(s) {
+        const section = SECTION[ui.tab];
         const all = itemsOf(s.id, ui.tab);
-        /* الأسئلة: شاشة اختيار بثلاثة أقسام */
         const qView = ui.tab === 'questions' ? (ui.qView || '') : '';
         const examItems = itemsOf(s.id, 'exams');
         const bankItems = itemsOf(s.id, 'homework');
@@ -1044,28 +1068,16 @@ export function createStudyApp(options) {
         let list = all;
         if (ui.tab === 'questions') list = qView === 'part' ? partExams : qView === 'full' ? fullExams : qView === 'bank' ? bankItems : [];
         else if (ui.tab === 'summaries') list = sumView === 'sum' ? sumDocs : sumView === 'basma' ? sumBasma : [];
-        const section = SECTION[ui.tab];
         const addLabel = ui.tab === 'questions'
-            ? (ui.qView === 'bank' ? 'بنك أسئلة جديد' : 'امتحان جديد')
+            ? (qView === 'bank' ? 'بنك أسئلة جديد' : 'امتحان جديد')
             : (ui.tab === 'basma' ? 'فيديو بصمة أو ملف'
-            : (ui.tab === 'summaries' ? (ui.sumView === 'basma' ? 'إضافة PDF بصمة' : 'إضافة PDF ملخص') : 'إضافة عنصر'));
+            : (ui.tab === 'summaries' ? (sumView === 'basma' ? 'إضافة PDF بصمة' : 'إضافة PDF ملخص') : 'إضافة عنصر'));
+        const showList = !((ui.tab === 'questions' && !qView) || (ui.tab === 'summaries' && !sumView));
         return `
 <div class="st-subject-bar">
   <button class="st-icon-btn st-back" data-act="back" aria-label="رجوع">${icon('back')}</button>
-  <span class="st-subject-name">${esc(s.name)}</span>
-  ${canManage() ? `<button class="st-icon-btn" data-act="subject-menu" data-id="${s.id}" aria-label="خيارات المادة">${icon('dots')}</button>` : ''}
-</div>
-<div class="st-section-list" role="tablist">
-  ${SECTIONS.map(sec => `<button class="st-section-row" role="tab" data-act="tab" data-tab="${sec.id}" aria-selected="${ui.tab === sec.id}">
-    <span class="st-section-ico">${icon(sec.icon)}</span>
-    <span class="st-section-name">${sec.name}</span>
-    <b class="st-section-count">${countIn(s.id, sec.id)}</b>
-    <span class="st-section-chev">${icon('back', 'st-ico-flip')}</span>
-  </button>`).join('')}
-</div>
-<div class="st-section-head">
-  <h3>${section.name}</h3>
-  ${canManage() && !(ui.tab === 'questions' && !qView) ? `<button class="st-btn st-btn-soft" data-act="add-item" data-section="${ui.tab === 'questions' ? (qView === 'bank' ? 'homework' : 'exams') : ui.tab}">${icon('plus')} ${addLabel}</button>` : ''}
+  <span class="st-subject-name">${esc(section.name)}</span>
+  ${canManage() && showList ? `<button class="st-icon-btn" data-act="add-item" data-section="${ui.tab === 'questions' ? (qView === 'bank' ? 'homework' : 'exams') : ui.tab}" aria-label="${esc(addLabel)}">${icon('plus')}</button>` : ''}
 </div>
 ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   <button class="st-choice-card" data-act="sum-view" data-view="sum">
@@ -1080,7 +1092,7 @@ ${ui.tab === 'summaries' && !sumView ? `<div class="st-exam-choice">
   </button>
 </div>` : ''}
 ${ui.tab === 'summaries' && sumView ? `<div class="st-exam-viewbar">
-  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view-back">${icon('back')} رجوع للاختيار</button>
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view-back">${icon('back')} رجوع</button>
   <strong>${sumView === 'sum' ? 'الملخصات' : 'مفتاح البصمة (PDF)'}</strong>
   <button class="st-btn st-btn-ghost st-btn-sm" data-act="sum-view" data-view="${sumView === 'sum' ? 'basma' : 'sum'}">${sumView === 'sum' ? 'البصمة' : 'الملخصات'}</button>
 </div>` : ''}
@@ -1102,13 +1114,14 @@ ${ui.tab === 'questions' && !qView ? `<div class="st-exam-choice">
   </button>
 </div>` : ''}
 ${ui.tab === 'questions' && qView ? `<div class="st-exam-viewbar">
-  <button class="st-btn st-btn-ghost st-btn-sm" data-act="q-view-back">${icon('back')} رجوع للاختيار</button>
+  <button class="st-btn st-btn-ghost st-btn-sm" data-act="q-view-back">${icon('back')} رجوع</button>
   <strong>${qView === 'part' ? 'امتحانات الأجزاء' : qView === 'full' ? 'امتحانات شاملة' : 'أسئلة متنوعة'}</strong>
 </div>` : ''}
-${(ui.tab === 'questions' && !qView) || (ui.tab === 'summaries' && !sumView) ? '' : `<div class="st-list">
+${showList ? `<div class="st-list">
   ${list.length ? list.map(itemRow).join('') : emptySectionHTML(ui.tab)}
-</div>`}`;
+</div>` : ''}`;
     }
+
     function emptySectionHTML(tab) {
         const sec = SECTION[tab];
         const hints = {
@@ -1290,12 +1303,15 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
 
     /* ---------- sheets & toasts ---------- */
     function sheetsHost() { return mount.querySelector('.st-sheets'); }
-    function closeSheet() {
+    function closeSheet(fromPop) {
         const host = sheetsHost(); if (!host) return;
         const w = host.querySelector('.st-sheet-backdrop');
         if (!w) return;
+        const wasFull = !!w.querySelector('.st-sheet-full');
         w.classList.remove('is-open');
         setTimeout(() => w.remove(), 200);
+        /* closing by hand must also drop the history entry the sheet added */
+        if (!fromPop && wasFull && history.state && history.state.erSheet) { try { history.back(); } catch (e) {} }
     }
     function openSheet(html, opts) {
         opts = opts || {};
@@ -1303,7 +1319,8 @@ ${ui.hasSeed && canManage() ? `<div class="st-section-head"><h3>المحتوى �
         const host = sheetsHost(); if (!host) return null;
         const wrap = document.createElement('div');
         wrap.className = 'st-sheet-backdrop';
-        wrap.innerHTML = '<div class="st-sheet' + (opts.wide ? ' st-sheet-wide' : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
+        wrap.innerHTML = '<div class="st-sheet' + (opts.wide ? ' st-sheet-wide' : '') + (opts.full ? ' st-sheet-full' : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
+        if (opts.full) { try { history.pushState({ erSheet: 1 }, '', location.href); } catch (e) {} }
         host.appendChild(wrap);
         const panel = wrap.querySelector('.st-sheet');
         requestAnimationFrame(() => wrap.classList.add('is-open'));
@@ -1643,6 +1660,7 @@ ${it.cloudPath ? (it.blobId
                     return;
                 }
             },
+            full: true,
             after(panel) {
                 if (totalPages) paintPage(panel);
                 else if (kind === 'file') void paintPreview(panel.querySelector('#st-preview'), it);
@@ -2473,9 +2491,9 @@ ${it.cloudPath ? (it.blobId
             case 'q-view-back': ui.qView = ''; render(); break;
             case 'update-now': void applyUpdate(); break;
             case 'check-update': if (!canManage()) { toast('ده للأدمن بس', 'error'); break; } void checkUpdate(true); break;
-            case 'open-subject': go('#/subject/' + id + '/lectures'); break;
+            case 'open-subject': go('#/subject/' + id); break;
             case 'subject-menu': if (!canManage()) { toast('تعديل المواد للأدمن بس', 'error'); break; } openSubjectMenu(id); break;
-            case 'back': go('#/library'); break;
+            case 'back': go(ui.tab ? '#/subject/' + ui.subjectId : '#/library'); break;
             case 'tab': ui.tab = t.dataset.tab; go('#/subject/' + ui.subjectId + '/' + ui.tab); break;
             case 'add-item': if (!canManage()) { toast('إضافة العناصر للأدمن بس', 'error'); break; } openAddSheet(t.dataset.section); break;
             case 'open-item': openItemSheet(id); break;
@@ -2519,7 +2537,8 @@ ${it.cloudPath ? (it.blobId
             case 'exam-exit': {
                 const cur = currentExam();
                 ui.examRun = null;
-                go(cur ? '#/subject/' + cur.it.subjectId + '/exams' : '#/library');
+                const backTab = cur ? (cur.it.section === 'homework' ? 'questions' : 'questions') : '';
+                go(cur ? '#/subject/' + cur.it.subjectId + '/' + backTab : '#/library');
                 break;
             }
             case 'exam-again': startExam(ui.examRun ? ui.examRun.itemId : null); break;
@@ -2809,6 +2828,10 @@ ${it.cloudPath ? (it.blobId
         mount.addEventListener('input', onInput);
         mount.addEventListener('keydown', onKey);
         window.addEventListener('hashchange', onHash);
+        window.addEventListener('popstate', () => {
+            const w = mount.querySelector('.st-sheet-backdrop.is-open');
+            if (w) closeSheet(true);
+        });
 
         const splash = mount.querySelector('.st-splash');
         if (splash) {
