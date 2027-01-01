@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.9';
+export const APP_VERSION = '3.15.10';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -355,8 +355,14 @@ export function createStudyApp(options) {
         const list = itemsOf(subjectId);
         return { total: list.length, done: list.filter(i => i.done).length, percent: pct(list.filter(i => i.done).length, list.length) };
     }
+    /* exams the current viewer can actually see (their item is visible) */
+    function visibleExams() {
+        const ids = new Set(visibleItems().filter(i => i.examId).map(i => i.examId));
+        return data.exams.filter(e => ids.has(e.id));
+    }
     function overallProgress() {
-        return { total: data.items.length, done: data.items.filter(i => i.done).length, percent: pct(data.items.filter(i => i.done).length, data.items.length) };
+        const list = visibleItems();
+        return { total: list.length, done: list.filter(i => i.done).length, percent: pct(list.filter(i => i.done).length, list.length) };
     }
 
     /* ---------- إحصائيات: تقدّم بالكلام، أضعف جزء، أيام متواصلة، ترتيب المواد ---------- */
@@ -1839,7 +1845,7 @@ ${admin ? `<div class="st-section-head"><h3>إحصائيات الطلبة</h3></
   <span class="st-resume-go">${icon('back', 'st-ico-flip')}</span>
 </button>`;
     })() : '';
-        if (!data.subjects.length) {
+        if (!visibleSubjects().length) {
         return cloudBannerHTML() + `
 <section class="st-hero">
   <div class="st-hero-text">
@@ -1859,7 +1865,7 @@ ${admin ? `<div class="st-section-head"><h3>إحصائيات الطلبة</h3></
 <section class="st-hero">
   <div class="st-hero-text">
     <p class="st-eyebrow">${icon('spark')} مكتبتك</p>
-    <h2>${data.subjects.length} ${data.subjects.length === 1 ? 'مادة' : 'مواد'} في جيبك</h2>
+    <h2>${visibleSubjects().length} ${visibleSubjects().length === 1 ? 'مادة' : 'مواد'} في جيبك</h2>
     <p class="st-hero-sub">${o.total} عنصر · خلصت ${o.done} · فاضل ${o.total - o.done}</p>
     ${canManage() ? `<button class="st-btn st-btn-primary st-hero-add" data-act="add-subject">${icon('plus')} مادة جديدة</button>` : ''}
   </div>
@@ -2153,10 +2159,10 @@ ${roleAdmin() ? adminSettingsHTML() : ''}
 <div class="st-section-head"><h3>مكتبتك</h3></div>
 <div class="st-panel">
   <div class="st-stat-row">
-    <div class="st-stat"><b>${data.subjects.length}</b><span>مادة</span></div>
-    <div class="st-stat"><b>${data.items.length}</b><span>عنصر</span></div>
+    <div class="st-stat"><b>${visibleSubjects().length}</b><span>مادة</span></div>
+    <div class="st-stat"><b>${visibleItems().length}</b><span>عنصر</span></div>
     <div class="st-stat"><b>${overallProgress().done}</b><span>خلصت</span></div>
-    <div class="st-stat"><b>${data.exams.length}</b><span>امتحان</span></div>
+    <div class="st-stat"><b>${visibleExams().length}</b><span>امتحان</span></div>
   </div>
   <p class="st-muted st-small">التخزين: ${esc(modeLabel)}</p>
   <div id="st-usage" class="st-usage"></div>
