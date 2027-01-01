@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.14';
+export const APP_VERSION = '3.15.15';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -530,7 +530,9 @@ export function createStudyApp(options) {
     }
     async function addItem(subjectId, section, fields) {
         const it = Object.assign({
-            id: uid('i'), subjectId, section, kind: 'file', title: '', done: false, createdAt: nowTs(),
+            /* every new item starts admin-only: nothing reaches students until
+               someone flips it to public on purpose */
+            id: uid('i'), subjectId, section, kind: 'file', title: '', done: false, createdAt: nowTs(), vis: 'private',
         }, fields);
         if (it.kind === 'file' && it.src) {
             it.name = it.name || it.src.split('/').pop();
@@ -2629,6 +2631,9 @@ ${it.cloudPath ? (it.blobId
                 if (act === 'toggle-vis') {
                     if (!canManage()) return;
                     updateItem(it.id, { vis: isPrivate(it) ? 'public' : 'private' });
+                    /* the announcement belongs to the moment it goes public, not
+                       to the upload */
+                    if (!isPrivate(it)) noticeNewContent(it);
                     closeSheet(); render();
                     toast(isPrivate(it) ? 'بقى عام' : 'بقى خاص — يظهر لك بس');
                     return;
