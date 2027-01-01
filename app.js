@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.13';
+export const APP_VERSION = '3.15.14';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1121,6 +1121,14 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
         }, cloudRetryDelay);
     }
 
+    /* the client is created from a module that can be a build behind the app
+       (a cached shell): never assume a newer method is there */
+    async function refreshNow() {
+        if (!cloudState.client || typeof cloudState.client.refreshSession !== 'function') return { session: null, error: null };
+        return withTimeout(cloudState.client.refreshSession(), 15000, 'السيرفر مش بيرد')
+            .catch(() => ({ session: null, error: null }));
+    }
+
     async function initCloud(opts) {
         const quiet = !!(opts && opts.quiet);
         const cfg = cloudCfg();
@@ -1146,8 +1154,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             /* an expired access token is not a sign-out: refresh it quietly so a
                deploy (or a long pause) never costs the user a re-login */
             if (sess && sess.user && sess.expires_at && (Number(sess.expires_at) * 1000) < Date.now() + 30000) {
-                const fresh = await withTimeout(cloudState.client.refreshSession(), 15000, 'السيرفر مش بيرد')
-                    .catch(() => ({ session: null, error: null }));
+                const fresh = await refreshNow();
                 if (fresh && fresh.session && fresh.session.user) { sess = fresh.session; err = null; }
                 else if (fresh && fresh.error) { err = fresh.error; sess = null; }
                 else sess = null;
@@ -1155,8 +1162,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
             /* nothing usable left: one silent refresh attempt before deciding
                whether we are offline or really signed out */
             if (!sess) {
-                const fresh = await withTimeout(cloudState.client.refreshSession(), 15000, 'السيرفر مش بيرد')
-                    .catch(() => ({ session: null, error: null }));
+                const fresh = await refreshNow();
                 if (fresh && fresh.session && fresh.session.user) { sess = fresh.session; err = null; }
                 else if (fresh && fresh.error && !err) err = fresh.error;
             }
@@ -1174,7 +1180,9 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
                answers, the session is really gone. Say it instead of serving a
                library whose files can never open. */
             if (!err) {
-                const online = await cloudState.client.reachable().catch(() => false);
+                const online = (typeof cloudState.client.reachable === 'function')
+                    ? await cloudState.client.reachable().catch(() => false)
+                    : false;
                 if (online) err = { message: 'no session', code: 'no_session', name: 'AuthSessionMissingError', status: 401 };
             }
             if (err && !authErrorRetryable(err)) {
