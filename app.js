@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.10';
+export const APP_VERSION = '3.15.11';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1401,7 +1401,7 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
     <div><strong>${esc(cloudState.user.email || '')}</strong><p class="st-muted">${esc(role)}${isAdmin() ? ' · ' + esc(cfg.url.replace(/^https?:\/\//, '')) : ''}</p></div>
     <span class="st-chip" style="--c:#0f766e">${icon(cloudState.role === 'admin' ? 'key' : 'user')}</span>
   </div>
-  <p class="st-muted st-small">الأدمن: ${esc(adminLabel())}</p>
+  ${canManage() ? `<p class="st-muted st-small">الأدمن: ${esc(adminLabel())}</p>` : ''}
   ${cloudState.syncedAt ? `<p class="st-muted st-small">آخر مزامنة: ${esc(fmtTime(cloudState.syncedAt))}</p>` : ''}
   <div class="st-panel-actions">
     ${canManage() ? `<button class="st-btn st-btn-soft" data-act="cloud-refresh">${icon('download')} تحديث من السيرفر</button>` : ''}
@@ -2079,7 +2079,7 @@ ${showList ? (() => {
         const color = k === 'exam' ? 'var(--st-warm)' : k === 'link' ? 'var(--st-info)' : k === 'text' ? 'var(--st-ok)' : 'var(--st-accent)';
         return `
 <div class="st-item${it.done ? ' is-done' : ''}" data-id="${it.id}">
-  <button class="st-check" data-act="toggle-done" data-id="${it.id}" aria-pressed="${it.done}" aria-label="${it.done ? 'تمت' : 'علّم كمنتهي'}">${it.done ? icon('check') : ''}</button>
+  <button class="st-check" data-act="toggle-done" data-id="${it.id}" aria-pressed="${it.done}" aria-label="${it.done ? 'تمت' : 'علّم كمنتهي'}">${icon('check')}</button>
   <button class="st-item-main" data-act="open-item" data-id="${it.id}">
     <span class="st-item-ico" style="color:${color}">${icon(ico)}</span>
     <span class="st-item-text">
@@ -2087,7 +2087,7 @@ ${showList ? (() => {
       <span class="st-item-meta">${esc(meta)}</span>
     </span>
   </button>
-  ${k === 'exam' ? `<button class="st-item-go" data-act="start-exam" data-id="${it.id}" aria-label="ابدأ الامتحان">${icon('play', 'st-ico-flip')}</button>` : ''}
+  ${k === 'exam' ? `<button class="st-item-go" data-act="start-exam" data-id="${it.id}" aria-label="ابدأ الامتحان">${icon('play', 'st-ico-flip st-ico-solid')}</button>` : ''}
 </div>`;
     }
     function fileLabel(it) {
@@ -2523,7 +2523,7 @@ ${it.cloudPath ? (it.blobId
 </div>
 <div class="st-sheet-actions">
   <button class="st-btn st-btn-primary" data-sact="start-exam">${icon('play', 'st-ico-flip')} ابدأ الامتحان</button>
-  <button class="st-btn st-btn-soft" data-sact="edit-exam">${icon('edit')} تعديل الأسئلة</button>
+  ${canManage() ? `<button class="st-btn st-btn-soft" data-sact="edit-exam">${icon('edit')} تعديل الأسئلة</button>` : ''}
   <button class="st-btn st-btn-soft" data-sact="export-exam">${icon('share')} تصدير الأسئلة</button>
 </div>`;
         }
@@ -3599,8 +3599,10 @@ ${it.cloudPath ? (it.blobId
         const est = await storage.estimate();
         if (!est || !est.quota) { el.innerHTML = '<p class="st-muted st-small">المتصفح مش بيقول حجم التخزين المستخدم.</p>'; return; }
         const used = est.usage || 0;
-        const p = Math.min(100, pct(used, est.quota));
-        el.innerHTML = `<div class="st-bar st-bar-lg"><i style="width:${p}%"></i></div><p class="st-muted st-small">${fmtSize(used)} مستخدم من ${fmtSize(est.quota)}</p>`;
+        const raw = est.quota > 0 ? (used / est.quota) * 100 : 0;
+        const shown = Math.round(raw);
+        const p = Math.max(raw > 0 ? 2 : 0, Math.min(100, raw));
+        el.innerHTML = `<div class="st-bar st-bar-lg"><i style="width:${p}%"></i></div><p class="st-muted st-small">${fmtSize(used)} مستخدم من ${fmtSize(est.quota)} · ${raw > 0 && shown < 1 ? 'أقل من 1%' : shown + '%'}</p>`;
     }
     let installEvent = null;
     function openInstallSheet() {

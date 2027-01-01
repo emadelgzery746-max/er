@@ -311,7 +311,10 @@ body {
 }
 .st-check:active { transform: scale(.9); }
 .st-item.is-done .st-check { background: var(--st-ok); border-color: var(--st-ok); }
-.st-check .st-ico { width: 18px; height: 18px; }
+.st-check .st-ico { width: 18px; height: 18px; opacity: .28; transition: opacity .2s; }
+.st-check:hover .st-ico { opacity: .7; }
+.st-item.is-done .st-check .st-ico { opacity: 1; }
+.st-ico-solid path { fill: currentColor; stroke: none; }
 .st-item-main {
   flex: 1; display: flex; align-items: center; gap: 11px; min-width: 0;
   background: transparent; border: 0; padding: 8px 4px; font: inherit; color: inherit;
@@ -320,7 +323,7 @@ body {
 .st-item-main:hover { background: var(--st-surface-2); }
 .st-item-ico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--st-surface-2); border: 1px solid var(--st-line); }
 .st-item-text { display: flex; flex-direction: column; min-width: 0; }
-.st-item-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-item-title { font-size: 14px; font-weight: 600; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.45; }
 .st-item-meta { font-size: 11.5px; color: var(--st-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-item-go {
   width: 38px; height: 38px; flex: none; border-radius: 11px; border: 0; cursor: pointer;
