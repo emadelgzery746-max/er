@@ -509,12 +509,42 @@ export function createCloud(opts) {
         const pub = client.storage.from(BUCKET).getPublicUrl(path);
         return pub && pub.data ? pub.data.publicUrl : null;
     }
+    /* the stored session can outlive its access token (or the server can rotate
+       the refresh token away). Try a real refresh before asking anyone to sign
+       in again: only a refused refresh means the session is gone for good. */
+    async function refreshSession() {
+        try {
+            const res = await client.auth.refreshSession();
+            if (res && res.error) { lastAuthError = res.error; return { session: null, error: authError() }; }
+            const s = res && res.data ? res.data.session : null;
+            if (s && s.user) { me = s.user; lastAuthError = null; return { session: s, error: null }; }
+            return { session: null, error: authError() };
+        } catch (e) {
+            lastAuthError = e;
+            return { session: null, error: authError() };
+        }
+    }
+    /* is the server itself reachable? a 401 answer still proves we are online */
+    async function reachable() {
+        try {
+            await fetch(url + '/rest/v1/?select=1', { method: 'GET', headers: { apikey: key }, cache: 'no-store' });
+            return true;
+        } catch (e) { return false; }
+    }
     async function signedUrl(path, seconds) {
         if (!path) return null;
-        try {
-            const res = await client.storage.from(BUCKET).createSignedUrl(path, seconds || 604800);
-            if (res && res.data && res.data.signedUrl) return res.data.signedUrl;
-        } catch (e) { /* public bucket handles it */ }
+        const once = async () => {
+            try {
+                const res = await client.storage.from(BUCKET).createSignedUrl(path, seconds || 604800);
+                if (res && res.data && res.data.signedUrl) return res.data.signedUrl;
+            } catch (e) { /* public bucket handles it */ }
+            return null;
+        };
+        const hit = await once();
+        if (hit) return hit;
+        /* the session may just be stale: refresh once, then try the link again */
+        const fresh = await refreshSession();
+        if (fresh && fresh.session) return once();
         return null;
     }
 
@@ -526,7 +556,7 @@ export function createCloud(opts) {
         upsertSubject, deleteSubject, upsertItem, deleteItem,
         loadNotices, sendWelcome, loadNoticeReads, markNoticesRead, addNotice, deleteNotice, clearAllNotices,
     loadUsers, touchMe, sendWarning, setUserStatus, logAction, loadActions, userProgress, allProgress,
-    saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl,
+    saveProgress, saveAttempt, uploadWithProgress, publicUrl, signedUrl, refreshSession, reachable,
         get userId() { return me ? me.id : null; },
         get email() { return me ? me.email : null; },
     };

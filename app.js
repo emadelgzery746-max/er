@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.12';
+export const APP_VERSION = '3.15.13';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -1143,6 +1143,23 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
                     err = cloudState.client.authError();
                 }
             }
+            /* an expired access token is not a sign-out: refresh it quietly so a
+               deploy (or a long pause) never costs the user a re-login */
+            if (sess && sess.user && sess.expires_at && (Number(sess.expires_at) * 1000) < Date.now() + 30000) {
+                const fresh = await withTimeout(cloudState.client.refreshSession(), 15000, 'السيرفر مش بيرد')
+                    .catch(() => ({ session: null, error: null }));
+                if (fresh && fresh.session && fresh.session.user) { sess = fresh.session; err = null; }
+                else if (fresh && fresh.error) { err = fresh.error; sess = null; }
+                else sess = null;
+            }
+            /* nothing usable left: one silent refresh attempt before deciding
+               whether we are offline or really signed out */
+            if (!sess) {
+                const fresh = await withTimeout(cloudState.client.refreshSession(), 15000, 'السيرفر مش بيرد')
+                    .catch(() => ({ session: null, error: null }));
+                if (fresh && fresh.session && fresh.session.user) { sess = fresh.session; err = null; }
+                else if (fresh && fresh.error && !err) err = fresh.error;
+            }
             cloudState.ready = true;
             cloudRetryDelay = 0;
             if (sess && sess.user) {
@@ -1153,13 +1170,24 @@ ${sentRows ? `<div class="st-section-head"><h3>الرسايل المُرسلة</
                 await pullCloud();
                 return;
             }
+            /* no session and no auth error is not "offline": when the server
+               answers, the session is really gone. Say it instead of serving a
+               library whose files can never open. */
+            if (!err) {
+                const online = await cloudState.client.reachable().catch(() => false);
+                if (online) err = { message: 'no session', code: 'no_session', name: 'AuthSessionMissingError', status: 401 };
+            }
             if (err && !authErrorRetryable(err)) {
                 /* really signed out (revoked or expired elsewhere) — only now ask */
                 cloudState.user = null;
                 cloudState.role = '';
                 cloudState.authFailed = true;
                 cloudState.offline = false;
-                cloudState.error = '';
+                /* only say «انتهت» to someone who was signed in before; a first
+                   visit just gets the normal sign-in screen */
+                let had = false;
+                try { const sv = savedSessionRaw(); had = !!(sv.raw || sv.backup); } catch (e) {}
+                cloudState.error = had ? 'الجلسة انتهت — سجّل دخول تاني وكل حاجة هترجع زي ما هي. المحتوى اللي على جهازك مش هيتأثر.' : '';
                 lsDel(AUTH_BACKUP);
                 render();
                 return;
@@ -2649,7 +2677,21 @@ ${it.cloudPath ? (it.blobId
             if (tried || !cloudState.client) return;
             tried = true;
             const signed = await cloudState.client.signedUrl(it.cloudPath);
-            if (signed) el.src = signed;
+            if (signed) { el.src = signed; return; }
+            /* the file could not be signed: say why instead of a dead player */
+            const host = el.closest('.st-preview') || el.parentElement;
+            if (host && !host.querySelector('.st-preview-empty')) {
+                const box = document.createElement('div');
+                box.className = 'st-preview-empty';
+                box.innerHTML = icon('alert') + '<span>الملف مش راضي يفتح — الجلسة محتاجة تحديث. اضغط «سجّل دخول» وكل حاجة هتفتح عادي.</span>';
+                host.appendChild(box);
+            }
+            if (cloudState.user) {
+                cloudState.user = null;
+                cloudState.authFailed = true;
+                cloudState.error = 'الجلسة انتهت — سجّل دخول تاني وكل حاجة هترجع زي ما هي.';
+                render();
+            }
         });
     }
 
@@ -3905,6 +3947,18 @@ ${it.cloudPath ? (it.blobId
             if (latest && latest !== APP_VERSION) {
                 const fresh = !updateState.available;
                 updateState.available = true; updateState.latest = latest;
+                /* take the new build automatically on a normal load: an old
+                   build must never keep running (and keep old sessions) after a
+                   deploy. One attempt per build, so a stubborn cache cannot
+                   reload the page in a loop. */
+                let tried = false;
+                try { tried = sessionStorage.getItem('er.update.try.' + latest) === '1'; } catch (e) {}
+                if (!manual && !tried) {
+                    try { sessionStorage.setItem('er.update.try.' + latest, '1'); } catch (e) {}
+                    render();
+                    setTimeout(() => { void applyUpdate(); }, 900);
+                    return;
+                }
                 render();
                 if (manual && fresh) toast('في تحديث جديد');
             } else {
@@ -4110,6 +4164,20 @@ ${it.cloudPath ? (it.blobId
         setTimeout(() => { void checkUpdate(false); }, 5000);
         setInterval(() => { void checkUpdate(false); }, 10 * 60 * 1000);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkUpdate(false); });
+        /* a new service worker taking over reloads the page once, so a deploy
+           lands by itself instead of leaving an old build running */
+        if ('serviceWorker' in navigator) {
+            try {
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    let done = false;
+                    try { done = sessionStorage.getItem('er.sw.reloaded') === '1'; } catch (e) {}
+                    if (done) return;
+                    try { sessionStorage.setItem('er.sw.reloaded', '1'); } catch (e) {}
+                    location.reload();
+                });
+            } catch (e) {}
+            setTimeout(() => { try { sessionStorage.removeItem('er.sw.reloaded'); } catch (e) {} }, 9000);
+        }
         setTimeout(() => {
             initCloud().then(async () => {
                 if (pendingRecovery && cloudState.client) {
