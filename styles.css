@@ -311,8 +311,10 @@ body {
 }
 .st-check:active { transform: scale(.9); }
 .st-item.is-done .st-check { background: var(--st-ok); border-color: var(--st-ok); }
-.st-check .st-ico { width: 18px; height: 18px; opacity: .28; transition: opacity .2s; }
-.st-check:hover .st-ico { opacity: .7; }
+.st-check { color: var(--st-muted); }
+.st-check .st-ico { width: 18px; height: 18px; opacity: .5; transition: opacity .2s; }
+.st-check:hover .st-ico { opacity: .9; }
+.st-item.is-done .st-check { color: var(--st-accent-ink); }
 .st-item.is-done .st-check .st-ico { opacity: 1; }
 .st-ico-solid path { fill: currentColor; stroke: none; }
 .st-item-main {
