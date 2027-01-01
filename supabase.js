@@ -199,13 +199,26 @@ export function createCloud(opts) {
     }
 
     /* ---------- reads ---------- */
+    async function fetchAllRows(table, orderCols) {
+        const pageSize = 1000;
+        const out = [];
+        for (let from = 0; ; from += pageSize) {
+            let q = client.from(table).select('*');
+            (orderCols || []).forEach(c => { q = q.order(c, { ascending: true }); });
+            const res = await q.range(from, from + pageSize - 1);
+            if (res.error) return { data: out, error: res.error };
+            const rows = res.data || [];
+            out.push.apply(out, rows);
+            if (rows.length < pageSize) return { data: out, error: null };
+        }
+    }
     async function loadSnapshot() {
         const [subjects, items, quizzes, questions, choices, progress, attempts, profiles] = await Promise.all([
             client.from('subjects').select('*').order('created_at', { ascending: true }),
-            client.from('items').select('*').order('created_at', { ascending: true }),
+            fetchAllRows('items', ['created_at', 'id']),
             client.from('quizzes').select('*'),
-            client.from('questions').select('*').order('position', { ascending: true }),
-            client.from('choices').select('*').order('position', { ascending: true }),
+            fetchAllRows('questions', ['position', 'id']),
+            fetchAllRows('choices', ['position', 'id']),
             client.from('progress').select('*'),
             client.from('exam_attempts').select('*').order('created_at', { ascending: false }).limit(200),
             client.from('profiles').select('*'),
