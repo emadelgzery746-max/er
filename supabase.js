@@ -246,7 +246,7 @@ export function createCloud(opts) {
                 let answer = q.answer;
                 if (type === 'tf') answer = String(q.answer) === 'true';
                 else answer = Number(q.answer) || 0;
-                return { id: q.id, type, text: q.text || '', explain: q.explain || '', answer, options: opts };
+                return { id: q.id, type, level: q.level || null, text: q.text || '', explain: q.explain || '', answer, options: opts };
             }),
         }));
 
@@ -334,7 +334,7 @@ export function createCloud(opts) {
                 qRows.push({
                     id: q.id, quiz_id: exam.id, position: qi, type: q.type || 'mcq',
                     text: q.text || '', answer: q.type === 'tf' ? String(!!q.answer) : String(Number(q.answer) || 0),
-                    explain: q.explain || '',
+                    explain: q.explain || '', level: q.level || null,
                 });
                 (q.options || []).forEach((o, oi) => cRows.push({ id: q.id + '-' + oi, question_id: q.id, position: oi, text: String(o) }));
             });

@@ -11,7 +11,7 @@ import { ICON_DATA_URI } from './icon.js';
 export const APP_NAME = 'ER';
 export const APP_TITLE = 'ER — مكتبة المذاكرة';
 export const APP_TAGLINE = 'مكتبة المذاكرة';
-export const APP_VERSION = '3.15.15';
+export const APP_VERSION = '3.15.16';
 
 export const SECTIONS = [
     { id: 'lectures',  name: 'شرح المحاضرات', short: 'المحاضرات', icon: 'book', desc: '' },
@@ -2107,7 +2107,7 @@ ${showList ? (() => {
             const best = it.scores && it.scores.best ? ' · أفضل ' + it.scores.best + '%' : '';
             if (it.section === 'homework') {
                 const lv = { easy: 0, mid: 0, hard: 0 };
-                (ex ? ex.questions : []).forEach(q => { lv[q.level === 'easy' ? 'easy' : q.level === 'hard' ? 'hard' : 'mid']++; });
+                (ex ? ex.questions : []).forEach(q => { const lvKey = q.level === 'easy' ? 'easy' : q.level === 'hard' ? 'hard' : q.level === 'mid' ? 'mid' : null; if (lvKey) lv[lvKey]++; });
                 meta = 'بنك أسئلة · ' + n + ' سؤال · سهل ' + lv.easy + ' · متوسط ' + lv.mid + ' · صعب ' + lv.hard + best;
             } else {
                 meta = n + ' سؤال' + best;
