@@ -215,7 +215,7 @@ export function createCloud(opts) {
     async function loadSnapshot() {
         const [subjects, items, quizzes, questions, choices, progress, attempts, profiles] = await Promise.all([
             client.from('subjects').select('*').order('created_at', { ascending: true }),
-            fetchAllRows('items', ['created_at', 'id']),
+            fetchAllRows('items', ['position', 'created_at', 'id']),
             client.from('quizzes').select('*'),
             fetchAllRows('questions', ['position', 'id']),
             fetchAllRows('choices', ['position', 'id']),
